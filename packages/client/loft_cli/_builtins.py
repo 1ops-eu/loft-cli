@@ -425,6 +425,7 @@ def _register_catalog_entries() -> None:
                 "Harden a fresh Debian/Ubuntu host: SSH hardening, firewall, "
                 "admin user setup, and optional WireGuard VPN."
             ),
+            max_per_server=1,
             fields=_extract_fields_from_model(BootstrapSpec),
             groups=[
                 GroupTemplate(name="meta", label="Meta"),
@@ -606,6 +607,7 @@ def _register_catalog_entries() -> None:
                 "Install and configure services on a bootstrapped host: "
                 "PostgreSQL, Nginx, Docker, and individual containers."
             ),
+            max_per_server=1,
             fields=_extract_fields_from_model(ServiceSpec),
             groups=[
                 GroupTemplate(name="meta", label="Meta"),

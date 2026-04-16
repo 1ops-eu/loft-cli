@@ -1705,6 +1705,8 @@ def catalog_show(
 
     console.print(f"\n[bold]Kind:[/bold] {entry.kind}")
     console.print(entry.description)
+    if entry.max_per_server is not None:
+        console.print(f"[dim]Max per server: {entry.max_per_server}[/dim]")
 
     if entry.fields:
         console.print("\n[bold]Fields:[/bold]")
@@ -1753,6 +1755,7 @@ def catalog_export() -> None:
             {
                 "kind": entry.kind,
                 "description": entry.description,
+                "max_per_server": entry.max_per_server,
                 "fields": [f.model_dump() for f in entry.fields],
                 "groups": [g.model_dump() for g in entry.groups],
                 "step_templates": [

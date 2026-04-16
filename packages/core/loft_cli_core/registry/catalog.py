@@ -104,6 +104,7 @@ class CatalogEntry(BaseModel):
 
     kind: str
     description: str
+    max_per_server: int | None = None  # None = unlimited, 1 = singleton
     fields: list[FieldTemplate] = []
     groups: list[GroupTemplate] = []
     step_templates: list[StepTemplate] = []

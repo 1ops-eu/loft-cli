@@ -100,7 +100,7 @@ The registry system is the core extension mechanism. Eight open registries map s
 | `RESOLVER_REGISTRY` | `prefix` | Resolver function | Resolve `${prefix:key}` tokens |
 | `CATALOG_REGISTRY` | `kind` | `CatalogEntry` | Self-documenting spec metadata |
 
-`CatalogEntry` contains `FieldTemplate` (field metadata extracted from Pydantic models), `GroupTemplate` (logical field groupings), `StepTemplate` (execution steps with group assignments), and `OutputTemplate` (declared outputs).
+`CatalogEntry` contains `FieldTemplate` (field metadata extracted from Pydantic models), `GroupTemplate` (logical field groupings), `StepTemplate` (execution steps with group assignments), and `OutputTemplate` (declared outputs). The optional `max_per_server` field (`int | None`) declares instance limits per server: `1` for singletons like bootstrap and service, `None` (default) for unlimited.
 
 ### Addon Loading
 

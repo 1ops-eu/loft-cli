@@ -39,6 +39,15 @@ class TestModels:
         assert entry.fields == []
         assert entry.step_templates == []
         assert entry.outputs == []
+        assert entry.max_per_server is None
+
+    def test_catalog_entry_max_per_server(self):
+        entry = CatalogEntry(kind="singleton", description="Once only.", max_per_server=1)
+        assert entry.max_per_server == 1
+
+    def test_catalog_entry_max_per_server_none_means_unlimited(self):
+        entry = CatalogEntry(kind="multi", description="Many.")
+        assert entry.max_per_server is None
 
     def test_output_template(self):
         out = OutputTemplate(
@@ -506,3 +515,29 @@ class TestBuiltinCatalogStructure:
                     f"Field '{field.name}' in kind '{entry.kind}' has "
                     f"unexpected type '{field.type}'"
                 )
+
+    def test_bootstrap_is_singleton(self):
+        entry = get_catalog_entry("bootstrap")
+        assert entry.max_per_server == 1
+
+    def test_service_is_singleton(self):
+        entry = get_catalog_entry("service")
+        assert entry.max_per_server == 1
+
+    def test_multi_instance_kinds_have_no_limit(self):
+        multi_kinds = [
+            "file_template",
+            "compose_project",
+            "stack",
+            "http_check",
+            "backup_job",
+            "systemd_unit",
+            "systemd_timer",
+            "postgres_ensure",
+            "package",
+        ]
+        for kind in multi_kinds:
+            entry = get_catalog_entry(kind)
+            assert (
+                entry.max_per_server is None
+            ), f"Kind '{kind}' should have max_per_server=None but got {entry.max_per_server}"

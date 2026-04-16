@@ -177,6 +177,26 @@ class TestCatalogExport:
             assert "description" in kind_obj, f"Missing 'description' key in: {kind_obj}"
             assert "fields" in kind_obj, f"Missing 'fields' key in: {kind_obj}"
             assert "outputs" in kind_obj, f"Missing 'outputs' key in: {kind_obj}"
+            assert "max_per_server" in kind_obj, f"Missing 'max_per_server' key in: {kind_obj}"
+
+    def test_catalog_export_bootstrap_is_singleton(self):
+        result = runner.invoke(app, ["catalog", "export"])
+        data = json.loads(result.output)
+        kinds_map = {k["kind"]: k for k in data["kinds"]}
+        assert kinds_map["bootstrap"]["max_per_server"] == 1
+
+    def test_catalog_export_service_is_singleton(self):
+        result = runner.invoke(app, ["catalog", "export"])
+        data = json.loads(result.output)
+        kinds_map = {k["kind"]: k for k in data["kinds"]}
+        assert kinds_map["service"]["max_per_server"] == 1
+
+    def test_catalog_export_multi_instance_kinds_null(self):
+        result = runner.invoke(app, ["catalog", "export"])
+        data = json.loads(result.output)
+        kinds_map = {k["kind"]: k for k in data["kinds"]}
+        for kind in ["file_template", "compose_project", "systemd_unit", "systemd_timer"]:
+            assert kinds_map[kind]["max_per_server"] is None
 
     def test_catalog_export_contains_bootstrap(self):
         result = runner.invoke(app, ["catalog", "export"])
