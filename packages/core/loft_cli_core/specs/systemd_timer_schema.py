@@ -1,8 +1,13 @@
 """Pydantic v2 models for kind: systemd_timer YAML specs.
 
-Deploy scheduled execution via systemd timers.  The planner generates
-both a .timer and a companion .service (Type=oneshot) unit file, writes
-them to /etc/systemd/system/, and runs daemon-reload + enable --now.
+Deploy scheduled execution via systemd timers — the modern alternative to
+cron.  The planner generates both a .timer (the schedule) and a companion
+.service (Type=oneshot, the command) unit file, writes them to
+/etc/systemd/system/, and runs daemon-reload + enable --now.
+
+Advantages over cron: integrated logging via journalctl, automatic catch-up
+of missed runs (Persistent=true), dependency ordering, cgroup resource
+control, and first-class status visibility via systemctl.
 """
 
 from __future__ import annotations
@@ -20,41 +25,107 @@ from loft_cli_core.specs.bootstrap_schema import (
 
 
 class TimerConfig(BaseModel):
-    """Configuration for the systemd timer unit."""
+    """Configuration for the systemd timer unit (.timer file — the schedule)."""
 
     model_config = ConfigDict(extra="forbid")
 
     timer_name: str = Field(
-        description="Timer unit name without the .timer suffix, e.g. 'backup-db'."
+        description=(
+            "Name for the timer unit (without the .timer suffix). Used as the "
+            "systemd unit name, e.g. 'backup-db' creates backup-db.timer and "
+            "backup-db.service."
+        ),
+        json_schema_extra={"placeholder": "e.g. backup-db"},
     )
     description: str = Field(
-        default="", description="Human-readable description used in the .timer unit file."
+        default="",
+        description=(
+            "Human-readable description shown in systemctl status output and " "journal logs."
+        ),
     )
     on_calendar: str = Field(
-        description="Systemd OnCalendar expression for scheduling, e.g. '*-*-* 02:00:00'."
+        description=(
+            "Systemd OnCalendar expression that defines when the command runs. "
+            "Common values: 'daily' (midnight), '*-*-* 02:00:00' (2 AM daily), "
+            "'hourly', '*:0/15' (every 15 min), 'Mon *-*-* 03:00:00' (Mondays "
+            "at 3 AM), '*-*-01 00:00:00' (1st of each month). "
+            "See 'man systemd.time' for the full specification."
+        ),
+        json_schema_extra={
+            "placeholder": "*-*-* 02:00:00",
+            "options": [
+                "daily",
+                "*-*-* 02:00:00",
+                "hourly",
+                "*:0/15",
+                "Mon *-*-* 03:00:00",
+                "*-*-01 00:00:00",
+            ],
+        },
     )
     persistent: bool = Field(
-        default=True, description="Set to true to run missed timer events on the next boot."
+        default=True,
+        description=(
+            "When true, if the server was off when a scheduled run was due, "
+            "systemd will catch up and run the missed job on next boot. "
+            "Recommended to keep enabled."
+        ),
     )
     accuracy_sec: str = Field(
-        default="1min", description="Systemd AccuracySec value; controls scheduling precision."
+        default="1min",
+        description=(
+            "How precisely the timer must fire. '1s' = exactly on time (highest "
+            "CPU wake-ups), '1min' = up to 1 minute drift (default, good balance), "
+            "'5min'+ = allows batching with other timers (saves energy). "
+            "Most users should keep '1min'."
+        ),
+        json_schema_extra={"options": ["1s", "1min", "5min", "15min", "1h"]},
     )
 
 
 class TimerServiceConfig(BaseModel):
-    """Configuration for the oneshot service triggered by the timer."""
+    """Configuration for the oneshot service triggered by the timer (.service file — the command).
+
+    Type=oneshot means the service runs once per timer trigger and then exits,
+    rather than staying active as a long-running daemon.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    exec_start: str = Field(description="Command to execute when the timer fires.")
-    user: str = Field(default="root", description="OS user to run the timer service as.")
-    group: str = Field(default="root", description="OS group to run the timer service as.")
+    exec_start: str = Field(
+        description=(
+            "Full command to execute when the timer fires. Must be an absolute "
+            "path, e.g. '/usr/local/bin/cleanup.sh --database myapp'."
+        ),
+        json_schema_extra={"placeholder": "/usr/local/bin/my-script.sh"},
+    )
+    user: str = Field(
+        default="root",
+        description=(
+            "OS user to run the command as. Defaults to root. Use a non-root "
+            "user when the script doesn't need elevated privileges."
+        ),
+    )
+    group: str = Field(
+        default="root",
+        description="OS group to run the command as. Typically matches the user.",
+    )
     working_directory: str | None = Field(
-        default=None, description="Working directory for the timer service process."
+        default=None,
+        description=(
+            "Sets the current directory before running the command. Useful when "
+            "your script uses relative paths or reads config files from a "
+            "specific location, e.g. '/opt/myapp'."
+        ),
+        json_schema_extra={"placeholder": "/opt/myapp"},
     )
     environment: dict[str, str] = Field(
         default_factory=dict,
-        description="Environment variables to set for the timer service process.",
+        description=(
+            "Key-value pairs passed as environment variables to the command. "
+            "Each pair becomes an Environment= line in the .service unit file, "
+            "e.g. DB_HOST=127.0.0.1, LOG_LEVEL=info."
+        ),
     )
 
 
@@ -87,7 +158,13 @@ class SystemdTimerLocalBlock(BaseModel):
 
 
 class SystemdTimerSpec(BaseModel):
-    """Spec for deploying scheduled execution via systemd timers."""
+    """Spec for deploying scheduled execution via systemd timers.
+
+    Generates a .timer unit (the schedule) and a .service unit (the command),
+    deploys both to /etc/systemd/system/, and activates the timer. The modern
+    alternative to cron with integrated logging, missed-run catch-up, and
+    first-class systemctl visibility.
+    """
 
     model_config = ConfigDict(extra="forbid")
 

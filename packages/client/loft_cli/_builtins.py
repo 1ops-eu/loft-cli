@@ -287,13 +287,25 @@ def _register_hooks() -> None:
     )
 
 
-def _extract_fields_from_model(model_class: type, prefix: str = "") -> list[dict]:
+def _extract_fields_from_model(model_class: type, prefix: str = "") -> list:
     """Recursively extract field metadata from a Pydantic v2 model class.
 
-    Returns a flat list of dicts with keys: name, type, required, description.
-    Nested block fields are recursively expanded with dot-notation names.
+    Returns a flat list of ``FieldTemplate`` objects.  Nested Pydantic block
+    fields are recursively expanded with dot-notation names (e.g.
+    ``timer.on_calendar``).  Each leaf field carries:
+
+    - ``type`` — cleaned Python type string (``str``, ``bool``, ``int``,
+      ``dict[str, str]``, ``list[str]``, etc.)
+    - ``default`` — JSON-serializable default (``None`` when required)
+    - ``placeholder`` / ``options`` — from ``json_schema_extra`` if present
+    - ``group`` — first segment of the dot-path (empty for top-level fields)
     """
-    fields: list[dict] = []
+    from pydantic import BaseModel as _BaseModel
+    from pydantic_core import PydanticUndefined
+
+    from loft_cli_core.registry.catalog import FieldTemplate
+
+    fields: list[FieldTemplate] = []
     try:
         model_fields = model_class.model_fields
     except AttributeError:
@@ -305,12 +317,36 @@ def _extract_fields_from_model(model_class: type, prefix: str = "") -> list[dict
         required = field_info.is_required()
         description = field_info.description or ""
 
-        # Try to get a clean type string
+        # --- Derive group from first path segment (e.g. "timer.on_calendar" -> "timer")
+        group = full_name.split(".")[0] if "." in full_name else ""
+
+        # --- Extract json_schema_extra data-level metadata
+        extra = field_info.json_schema_extra or {}
+        placeholder = extra.get("placeholder", "")
+        options = extra.get("options", [])
+
+        # --- Extract default value (JSON-serializable)
+        default = None
+        if field_info.default is not PydanticUndefined:
+            default = field_info.default
+        elif field_info.default_factory is not None:
+            try:
+                default = field_info.default_factory()
+            except Exception:
+                default = None
+
+        # --- Clean type string
         try:
             if hasattr(annotation, "__origin__"):
                 type_str = str(annotation)
-                # Simplify common annotations
                 type_str = type_str.replace("typing.", "").replace("Optional[", "").rstrip("]")
+            elif isinstance(annotation, type(int | str)):  # types.UnionType (Python 3.10+)
+                args = getattr(annotation, "__args__", ())
+                non_none = [a for a in args if a is not type(None)]
+                if len(non_none) == 1:
+                    type_str = getattr(non_none[0], "__name__", str(non_none[0]))
+                else:
+                    type_str = str(annotation)
             elif annotation is None:
                 type_str = "any"
             else:
@@ -318,43 +354,42 @@ def _extract_fields_from_model(model_class: type, prefix: str = "") -> list[dict
         except Exception:
             type_str = str(annotation)
 
-        # Check if the annotation is a nested Pydantic model to expand
-        try:
-            from pydantic import BaseModel as _BaseModel
+        # --- Recurse into nested Pydantic models
+        inner_type = annotation
+        if hasattr(annotation, "__origin__") or isinstance(annotation, type(int | str)):
+            args = getattr(annotation, "__args__", ())
+            non_none = [a for a in args if a is not type(None)]
+            if len(non_none) == 1:
+                inner_type = non_none[0]
 
-            # Get the actual type (unwrap Optional/Union)
-            inner_type = annotation
-            if hasattr(annotation, "__origin__"):
-                args = getattr(annotation, "__args__", ())
-                # For Optional[X] (Union[X, None]), get X
-                non_none = [a for a in args if a is not type(None)]
-                if len(non_none) == 1:
-                    inner_type = non_none[0]
-
-            if inner_type and isinstance(inner_type, type) and issubclass(inner_type, _BaseModel):
-                # Recurse into nested model — add the block-level entry plus its fields
-                fields.append(
-                    {
-                        "name": full_name,
-                        "type": getattr(inner_type, "__name__", str(inner_type)),
-                        "required": required,
-                        "description": description,
-                    }
+        if inner_type and isinstance(inner_type, type) and issubclass(inner_type, _BaseModel):
+            fields.append(
+                FieldTemplate(
+                    name=full_name,
+                    type=getattr(inner_type, "__name__", str(inner_type)),
+                    required=required,
+                    description=description,
+                    default=default,
+                    placeholder=placeholder,
+                    options=options,
+                    group=group,
                 )
-                # Expand sub-fields only for required/meaningful blocks
-                sub_fields = _extract_fields_from_model(inner_type, prefix=full_name)
-                fields.extend(sub_fields)
-                continue
-        except ImportError:
-            pass
+            )
+            sub_fields = _extract_fields_from_model(inner_type, prefix=full_name)
+            fields.extend(sub_fields)
+            continue
 
         fields.append(
-            {
-                "name": full_name,
-                "type": type_str,
-                "required": required,
-                "description": description,
-            }
+            FieldTemplate(
+                name=full_name,
+                type=type_str,
+                required=required,
+                description=description,
+                default=default,
+                placeholder=placeholder,
+                options=options,
+                group=group,
+            )
         )
 
     return fields
@@ -364,6 +399,7 @@ def _register_catalog_entries() -> None:
     """Register catalog entries for all built-in kinds with outputs and field metadata."""
     from loft_cli_core.registry.catalog import (
         CatalogEntry,
+        GroupTemplate,
         OutputTemplate,
         StepTemplate,
         register_catalog_entry,
@@ -390,6 +426,15 @@ def _register_catalog_entries() -> None:
                 "admin user setup, and optional WireGuard VPN."
             ),
             fields=_extract_fields_from_model(BootstrapSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login (Initial)"),
+                GroupTemplate(name="admin_user", label="Admin User"),
+                GroupTemplate(name="ssh", label="SSH"),
+                GroupTemplate(name="firewall", label="Firewall"),
+                GroupTemplate(name="wireguard", label="WireGuard"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="apt_update",
@@ -403,47 +448,58 @@ def _register_catalog_entries() -> None:
                 ),
                 StepTemplate(
                     id="create_admin_user",
-                    description="Create admin user and add to sudo/docker groups",
-                    code_block=(
-                        "addgroup <admin_user>\n"
-                        "adduser --disabled-password --gecos '' "
-                        "--ingroup <admin_user> <admin_user>\n"
-                        "usermod -aG sudo,docker <admin_user>"
-                    ),
+                    description="Create admin user account",
+                    group="admin_user",
+                    code_block=("adduser --disabled-password --gecos '' {{admin_user.name}}"),
+                ),
+                StepTemplate(
+                    id="add_admin_to_groups",
+                    description="Add admin user to supplementary groups (sudo, docker, etc.)",
+                    group="admin_user",
+                    condition={"field": "admin_user.groups", "present": True},
+                    code_block=("usermod -aG {{admin_user.groups}} {{admin_user.name}}"),
                 ),
                 StepTemplate(
                     id="install_authorized_keys",
-                    description="Install SSH public key for admin user",
+                    description="Install SSH public key(s) for admin user",
+                    group="admin_user",
+                    condition={"field": "admin_user.pubkeys", "present": True},
                     code_block=(
-                        "mkdir -p /home/<admin_user>/.ssh\n"
-                        "printf '%s\\n' '<pubkey>' "
-                        ">> /home/<admin_user>/.ssh/authorized_keys\n"
-                        "chmod 700 /home/<admin_user>/.ssh\n"
-                        "chmod 600 /home/<admin_user>/.ssh/authorized_keys\n"
-                        "chown -R <admin_user>:<admin_user> /home/<admin_user>/.ssh"
+                        "mkdir -p /home/{{admin_user.name}}/.ssh\n"
+                        "printf '%s\\n' '{{admin_user.pubkeys}}' "
+                        ">> /home/{{admin_user.name}}/.ssh/authorized_keys\n"
+                        "chmod 700 /home/{{admin_user.name}}/.ssh\n"
+                        "chmod 600 /home/{{admin_user.name}}/.ssh/authorized_keys\n"
+                        "chown -R {{admin_user.name}}:{{admin_user.name}} "
+                        "/home/{{admin_user.name}}/.ssh"
                     ),
                 ),
                 StepTemplate(
                     id="nopasswd_sudoers",
                     description="Grant passwordless sudo to admin user",
+                    group="admin_user",
+                    condition={"field": "admin_user.groups", "contains": "sudo"},
                     code_block=(
-                        "echo '<admin_user> ALL=(ALL) NOPASSWD:ALL' "
-                        "> /etc/sudoers.d/<admin_user>\n"
-                        "chmod 440 /etc/sudoers.d/<admin_user>"
+                        "echo '{{admin_user.name}} ALL=(ALL) NOPASSWD:ALL' "
+                        "> /etc/sudoers.d/{{admin_user.name}}\n"
+                        "chmod 440 /etc/sudoers.d/{{admin_user.name}}"
                     ),
                 ),
                 StepTemplate(
                     id="configure_ssh_port",
                     description="Set custom SSH port in sshd_config",
+                    group="ssh",
+                    condition={"not": {"field": "ssh.port", "equals": 22}},
                     code_block=(
                         "cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak\n"
-                        "sed -i 's/^#\\?Port .*/Port <ssh_port>/' "
+                        "sed -i 's/^#\\?Port .*/Port {{ssh.port}}/' "
                         "/etc/ssh/sshd_config"
                     ),
                 ),
                 StepTemplate(
                     id="reload_sshd",
                     description="Reload sshd (handles socket-activated Ubuntu 24.04+)",
+                    group="ssh",
                     code_block=(
                         "if systemctl is-active ssh.socket >/dev/null 2>&1; then\n"
                         "  systemctl daemon-reload && systemctl restart ssh.socket\n"
@@ -455,11 +511,16 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="verify_admin_login_on_new_port",
                     description="Gate: verify admin SSH key login works on the new port before locking down root",
-                    code_block="ssh -p <ssh_port> <admin_user>@<host> 'echo ok'",
+                    group="ssh",
+                    code_block=(
+                        "ssh -p {{ssh.port}} {{admin_user.name}}@{{host.address}} 'echo ok'"
+                    ),
                 ),
                 StepTemplate(
                     id="disable_root_login",
-                    description="Disable root SSH login (runs only after gate passes)",
+                    description="Disable root SSH login",
+                    group="ssh",
+                    condition={"field": "ssh.disable_root_login", "equals": True},
                     code_block=(
                         "sed -i 's/^#\\?PermitRootLogin.*/PermitRootLogin no/' "
                         "/etc/ssh/sshd_config"
@@ -467,7 +528,14 @@ def _register_catalog_entries() -> None:
                 ),
                 StepTemplate(
                     id="disable_password_auth",
-                    description="Disable password auth (runs only after gate passes)",
+                    description="Disable password auth (requires pubkeys installed)",
+                    group="ssh",
+                    condition={
+                        "all": [
+                            {"field": "ssh.disable_password_auth", "equals": True},
+                            {"field": "admin_user.pubkeys", "present": True},
+                        ]
+                    },
                     code_block=(
                         "sed -i 's/^#\\?PasswordAuthentication.*/"
                         "PasswordAuthentication no/' /etc/ssh/sshd_config"
@@ -476,29 +544,39 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="enable_firewall",
                     description="Enable UFW with default-deny incoming policy",
+                    group="firewall",
                     code_block=(
                         "ufw default deny incoming\n"
                         "ufw default allow outgoing\n"
-                        "ufw allow <ssh_port>/tcp\n"
+                        "ufw allow {{ssh.port}}/tcp\n"
                         "ufw --force enable"
                     ),
                 ),
                 StepTemplate(
+                    id="allow_firewall_ports",
+                    description="Open additional firewall ports",
+                    group="firewall",
+                    condition={"field": "firewall.allow_ports", "present": True},
+                    code_block=("ufw allow {{firewall.allow_ports}}"),
+                ),
+                StepTemplate(
                     id="configure_wireguard",
                     description="Install WireGuard config and bring up tunnel",
+                    group="wireguard",
                     condition={"field": "wireguard.enabled", "equals": True},
                     code_block=(
-                        "install -m 600 /dev/stdin /etc/wireguard/<iface>.conf "
-                        "<< 'EOF'\n"
+                        "install -m 600 /dev/stdin "
+                        "/etc/wireguard/{{wireguard.interface}}.conf << 'EOF'\n"
                         "[Interface]\n"
                         "PrivateKey = <server_private_key>\n"
-                        "Address = <server_vpn_ip>/24\n"
+                        "Address = {{wireguard.address}}\n"
                         "ListenPort = <wg_port>\n"
                         "[Peer]\n"
                         "PublicKey = <client_public_key>\n"
-                        "AllowedIPs = <client_vpn_ip>/32\n"
+                        "AllowedIPs = {{wireguard.peer_address}}\n"
                         "EOF\n"
-                        "systemctl enable --now wg-quick@<iface>"
+                        "systemctl enable --now "
+                        "wg-quick@{{wireguard.interface}}"
                     ),
                 ),
             ],
@@ -527,10 +605,20 @@ def _register_catalog_entries() -> None:
                 "PostgreSQL, Nginx, Docker, and individual containers."
             ),
             fields=_extract_fields_from_model(ServiceSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="postgres", label="PostgreSQL"),
+                GroupTemplate(name="nginx", label="Nginx"),
+                GroupTemplate(name="docker", label="Docker"),
+                GroupTemplate(name="containers", label="Containers"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="install_postgres",
                     description="Install PostgreSQL server",
+                    group="postgres",
                     condition={"field": "postgres", "present": True},
                     code_block=(
                         "DEBIAN_FRONTEND=noninteractive apt-get install -y "
@@ -540,6 +628,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="create_postgres_role",
                     description="Create PostgreSQL role with login password",
+                    group="postgres",
                     condition={"field": "postgres.create_role", "present": True},
                     code_block=(
                         'sudo -u postgres psql -c "'
@@ -549,12 +638,14 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="create_postgres_database",
                     description="Create PostgreSQL database owned by role",
+                    group="postgres",
                     condition={"field": "postgres.create_database", "present": True},
                     code_block="sudo -u postgres createdb -O <owner> <database_name>",
                 ),
                 StepTemplate(
                     id="install_docker",
                     description="Install Docker Engine via official script",
+                    group="docker",
                     condition={"field": "docker", "present": True},
                     code_block=(
                         "curl -fsSL https://get.docker.com | sh\n" "systemctl enable --now docker"
@@ -563,12 +654,14 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="pull_image",
                     description="Pull container image from registry",
+                    group="containers",
                     condition={"field": "containers", "present": True},
                     code_block="docker pull <image>:<tag>",
                 ),
                 StepTemplate(
                     id="run_container",
                     description="Start a detached container with configured ports, volumes, env",
+                    group="containers",
                     condition={"field": "containers", "present": True},
                     code_block=(
                         "docker run -d --name <container_name> \\\n"
@@ -582,12 +675,14 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="install_nginx",
                     description="Install Nginx web server",
+                    group="nginx",
                     condition={"field": "nginx", "present": True},
                     code_block="DEBIAN_FRONTEND=noninteractive apt-get install -y nginx",
                 ),
                 StepTemplate(
                     id="configure_nginx_site",
                     description="Write Nginx site config and reload",
+                    group="nginx",
                     condition={"field": "nginx.sites", "present": True},
                     code_block=(
                         "# upload: /etc/nginx/sites-available/<site_name>\n"
@@ -641,15 +736,24 @@ def _register_catalog_entries() -> None:
                 "Render Jinja2 templates and upload managed configuration files to a remote host."
             ),
             fields=_extract_fields_from_model(FileTemplateSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="templates", label="Templates"),
+                GroupTemplate(name="variables", label="Variables"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="mkdir_target_dir",
                     description="Ensure target directory exists",
+                    group="templates",
                     code_block="mkdir -p <target_dir>",
                 ),
                 StepTemplate(
                     id="upload_rendered_template",
                     description="Write rendered template content to target path",
+                    group="templates",
                     code_block=(
                         "# upload: <target_path>\n"
                         "# rendered from <template_path> with variables "
@@ -660,6 +764,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="set_permissions",
                     description="Apply owner and mode to the uploaded file",
+                    group="templates",
                     code_block=(
                         "chown <owner>:<group> <target_path>\n" "chmod <mode> <target_path>"
                     ),
@@ -678,15 +783,28 @@ def _register_catalog_entries() -> None:
                 "start the stack, and verify health."
             ),
             fields=_extract_fields_from_model(ComposeProjectSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="project", label="Project"),
+                GroupTemplate(
+                    name="healthcheck",
+                    label="Health Check",
+                    description="Container and HTTP health checks after the stack starts.",
+                ),
+            ],
             step_templates=[
                 StepTemplate(
                     id="mkdir_project_dir",
                     description="Create the remote project directory",
+                    group="project",
                     code_block="mkdir -p <project_directory>",
                 ),
                 StepTemplate(
                     id="upload_compose_file",
                     description="Upload the docker-compose.yml to the project directory",
+                    group="project",
                     code_block=(
                         "# upload: <project_directory>/<compose_file>\n"
                         "<contents of user-provided docker-compose.yml>"
@@ -695,6 +813,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="upload_templates",
                     description="Render and upload Jinja2 templates (e.g. .env)",
+                    group="project",
                     condition={"field": "project.templates", "present": True},
                     code_block=(
                         "# upload: <project_directory>/<rendered_filename>\n"
@@ -704,6 +823,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="compose_config_validate",
                     description="Validate compose file syntax",
+                    group="project",
                     code_block=(
                         "cd <project_directory> && "
                         "docker compose -f <compose_file> -p <project_name> "
@@ -713,6 +833,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="compose_pull",
                     description="Pull images declared in the compose file",
+                    group="project",
                     condition={"field": "project.pull_before_up", "equals": True},
                     code_block=(
                         "cd <project_directory> && "
@@ -722,6 +843,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="compose_up",
                     description="Start the stack in detached mode",
+                    group="project",
                     code_block=(
                         "cd <project_directory> && "
                         "docker compose -f <compose_file> -p <project_name> "
@@ -731,6 +853,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="compose_health_check",
                     description="Poll `docker compose ps` until all containers report healthy",
+                    group="healthcheck",
                     code_block=(
                         "docker compose -f <compose_file> -p <project_name> "
                         "ps --format json\n"
@@ -741,6 +864,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="http_ready_probe",
                     description="Poll application URL until it returns expected status",
+                    group="healthcheck",
                     condition={"field": "project.healthcheck.http_ready", "present": True},
                     code_block=(
                         "curl -fsS -o /dev/null -w '%{http_code}' <url>\n"
@@ -751,12 +875,14 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="post_deploy_shell",
                     description="Run shell command after deploy (post_deploy action)",
+                    group="project",
                     condition={"field": "project.post_deploy", "present": True},
                     code_block="bash -c '<command>'",
                 ),
                 StepTemplate(
                     id="post_deploy_container_exec",
                     description="Run command inside a container after deploy",
+                    group="project",
                     condition={"field": "project.post_deploy", "present": True},
                     code_block="docker exec <container> <command>",
                 ),
@@ -781,10 +907,17 @@ def _register_catalog_entries() -> None:
                 "executed in dependency order."
             ),
             fields=_extract_fields_from_model(StackSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="resources", label="Resources"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="resolve_dependency_order",
                     description="Topological sort child resources by declared depends_on",
+                    group="resources",
                     code_block=(
                         "# local (client-side): topological sort of "
                         "resources[] by depends_on\n"
@@ -795,6 +928,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="execute_child_resources",
                     description="Run each child resource's plan sequentially",
+                    group="resources",
                     code_block=(
                         "# for each child resource in dependency order:\n"
                         "#   dispatch to the child's kind planner + executor\n"
@@ -815,10 +949,17 @@ def _register_catalog_entries() -> None:
                 "Usable as a dependency gate in stacks."
             ),
             fields=_extract_fields_from_model(HttpCheckSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="check", label="Check"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="http_get_with_retry",
                     description="GET url, retry until expected status or timeout",
+                    group="check",
                     code_block=(
                         "curl -fsS -o /dev/null -w '%{http_code}' <url>\n"
                         "# retry <retries> times every <interval>s, "
@@ -839,15 +980,23 @@ def _register_catalog_entries() -> None:
                 "with retention and scheduling via systemd timer."
             ),
             fields=_extract_fields_from_model(BackupJobSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="backup", label="Backup"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="mkdir_backup_dir",
                     description="Create backup destination directory",
+                    group="backup",
                     code_block="mkdir -p <backup_dir>",
                 ),
                 StepTemplate(
                     id="write_backup_script",
                     description="Install the backup script (postgres_dump or directory rsync/tar)",
+                    group="backup",
                     code_block=(
                         "# upload: /usr/local/bin/<job_name>.sh\n"
                         "# for postgres_dump:\n"
@@ -861,11 +1010,13 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="apply_retention",
                     description="Delete backups older than retention window",
+                    group="backup",
                     code_block=("find <backup_dir> -type f -mtime +<retention_days> " "-delete"),
                 ),
                 StepTemplate(
                     id="install_systemd_timer",
                     description="Install the systemd timer + oneshot service for scheduled runs",
+                    group="backup",
                     code_block=(
                         "# upload: /etc/systemd/system/<job_name>.service\n"
                         "[Service]\nType=oneshot\n"
@@ -889,10 +1040,18 @@ def _register_catalog_entries() -> None:
                 "Deploy and manage a host-native systemd service from structured declarations."
             ),
             fields=_extract_fields_from_model(SystemdUnitSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="unit", label="Unit"),
+                GroupTemplate(name="logrotate", label="Logrotate"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="upload_service_unit",
                     description="Write the .service unit file to /etc/systemd/system",
+                    group="unit",
                     code_block=(
                         "# upload: /etc/systemd/system/<unit_name>.service\n"
                         "[Unit]\nDescription=<description>\n\n"
@@ -905,6 +1064,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="upload_logrotate_config",
                     description="Install optional logrotate config",
+                    group="logrotate",
                     condition={"field": "unit.logrotate", "present": True},
                     code_block=(
                         "# upload: /etc/logrotate.d/<unit_name>\n"
@@ -920,6 +1080,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="daemon_reload_and_enable",
                     description="Reload systemd and enable+start the service",
+                    group="unit",
                     code_block=(
                         "systemctl daemon-reload\n" "systemctl enable --now <unit_name>.service"
                     ),
@@ -941,14 +1102,25 @@ def _register_catalog_entries() -> None:
         CatalogEntry(
             kind="systemd_timer",
             description=(
-                "Deploy scheduled execution via systemd timers: generates a .timer "
-                "and companion oneshot .service unit."
+                "Schedule recurring tasks using systemd timers — the modern "
+                "alternative to cron. Generates a .timer unit (the schedule) and "
+                "a companion oneshot .service unit (the command). Provides "
+                "integrated logging via journalctl, catches up missed runs after "
+                "reboot (Persistent=true), and gives status visibility via systemctl."
             ),
             fields=_extract_fields_from_model(SystemdTimerSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="timer", label="Timer"),
+                GroupTemplate(name="service", label="Service"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="upload_oneshot_service",
                     description="Write the oneshot .service unit triggered by the timer",
+                    group="service",
                     code_block=(
                         "# upload: /etc/systemd/system/<timer_name>.service\n"
                         "[Unit]\nDescription=<description>\n\n"
@@ -960,6 +1132,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="upload_timer_unit",
                     description="Write the .timer unit with schedule",
+                    group="timer",
                     code_block=(
                         "# upload: /etc/systemd/system/<timer_name>.timer\n"
                         "[Unit]\nDescription=<description>\n\n"
@@ -970,6 +1143,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="daemon_reload_and_enable_timer",
                     description="Reload systemd and enable+start the timer",
+                    group="timer",
                     code_block=(
                         "systemctl daemon-reload\n" "systemctl enable --now <timer_name>.timer"
                     ),
@@ -988,10 +1162,21 @@ def _register_catalog_entries() -> None:
                 "and privilege grants."
             ),
             fields=_extract_fields_from_model(PostgresEnsureSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="connection", label="Connection"),
+                GroupTemplate(name="users", label="Users"),
+                GroupTemplate(name="databases", label="Databases"),
+                GroupTemplate(name="extensions", label="Extensions"),
+                GroupTemplate(name="grants", label="Grants"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="ensure_user",
                     description="Create or update a PostgreSQL role idempotently",
+                    group="users",
                     code_block=(
                         'sudo -u postgres psql -d postgres -c "\n'
                         "  DO \\$\\$ BEGIN\n"
@@ -1008,6 +1193,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="ensure_database",
                     description="Create database if missing, owned by user",
+                    group="databases",
                     code_block=(
                         "sudo -u postgres psql -tc "
                         "\"SELECT 1 FROM pg_database WHERE datname='<database>'\" "
@@ -1018,6 +1204,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="ensure_extension",
                     description="Install a PostgreSQL extension in a database",
+                    group="extensions",
                     code_block=(
                         "sudo -u postgres psql -d <database> -c "
                         '"CREATE EXTENSION IF NOT EXISTS <extension>;"'
@@ -1026,6 +1213,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="ensure_grant",
                     description="Grant privileges on a database/schema to a role",
+                    group="grants",
                     code_block=(
                         "sudo -u postgres psql -d <database> -c "
                         '"GRANT <privileges> ON <object> TO <role>;"'
@@ -1055,10 +1243,17 @@ def _register_catalog_entries() -> None:
                 "native package manager (apt, yum/dnf)."
             ),
             fields=_extract_fields_from_model(PackageSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="packages", label="Packages"),
+            ],
             step_templates=[
                 StepTemplate(
                     id="apt_install",
                     description="Install packages via apt (state=present)",
+                    group="packages",
                     condition={"field": "state", "equals": "present"},
                     code_block=(
                         "apt-get update -y\n"
@@ -1069,6 +1264,7 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="apt_remove",
                     description="Remove packages via apt (state=absent)",
+                    group="packages",
                     condition={"field": "state", "equals": "absent"},
                     code_block=("DEBIAN_FRONTEND=noninteractive apt-get remove -y " "<packages>"),
                 ),

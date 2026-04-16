@@ -25,7 +25,8 @@ class BackupSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["postgres_dump", "directory"] = Field(
-        description="Backup source type: 'postgres_dump' for PostgreSQL databases, 'directory' for filesystem paths."
+        description="Backup source type: 'postgres_dump' for PostgreSQL databases, 'directory' for filesystem paths.",
+        json_schema_extra={"options": ["postgres_dump", "directory"]},
     )
     # postgres_dump fields
     database: str | None = Field(
@@ -57,7 +58,10 @@ class BackupDestination(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    path: str = Field(description="Local directory on the server where backup files are stored.")
+    path: str = Field(
+        description="Local directory on the server where backup files are stored.",
+        json_schema_extra={"placeholder": "/var/backups/myapp"},
+    )
 
 
 class BackupRetention(BaseModel):

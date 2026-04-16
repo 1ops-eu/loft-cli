@@ -34,6 +34,7 @@ class PgConnection(BaseModel):
     docker_exec: str | None = Field(
         default=None,
         description="Docker container name to run psql inside via 'docker exec'. Overrides host/port when set.",
+        json_schema_extra={"placeholder": "Leave empty for host connection"},
     )
 
 

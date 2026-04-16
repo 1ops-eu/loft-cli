@@ -59,6 +59,8 @@ loft_cli_core/
     resolvers.py       RESOLVER_REGISTRY — prefix -> value resolver function
     specs.py           SPEC_REGISTRY — kind -> Pydantic model class
     validators.py      VALIDATOR_REGISTRY — kind -> validator function
+    catalog.py         CATALOG_REGISTRY — kind -> CatalogEntry (with FieldTemplate, GroupTemplate, StepTemplate, OutputTemplate)
+    conditions.py      Condition DSL evaluator for step template conditions
   specs/
     __init__.py
     bootstrap_schema.py     BootstrapSpec Pydantic model
@@ -85,7 +87,7 @@ loft_cli_core/
 
 ## Registry System
 
-The registry system is the core extension mechanism. Seven open registries map string keys to callables:
+The registry system is the core extension mechanism. Eight open registries map string keys to callables:
 
 | Registry | Key | Maps to | Purpose |
 |---|---|---|---|
@@ -96,6 +98,9 @@ The registry system is the core extension mechanism. Seven open registries map s
 | `STEP_HANDLER_REGISTRY` | `step.kind` | Handler function | Execute a step |
 | `HOOKS_REGISTRY` | `kind` | `KindHooks` dataclass | Lifecycle callbacks |
 | `RESOLVER_REGISTRY` | `prefix` | Resolver function | Resolve `${prefix:key}` tokens |
+| `CATALOG_REGISTRY` | `kind` | `CatalogEntry` | Self-documenting spec metadata |
+
+`CatalogEntry` contains `FieldTemplate` (field metadata extracted from Pydantic models), `GroupTemplate` (logical field groupings), `StepTemplate` (execution steps with group assignments), and `OutputTemplate` (declared outputs).
 
 ### Addon Loading
 

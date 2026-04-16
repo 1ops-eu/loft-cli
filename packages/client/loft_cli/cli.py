@@ -1709,12 +1709,10 @@ def catalog_show(
     if entry.fields:
         console.print("\n[bold]Fields:[/bold]")
         for field in entry.fields:
-            required_tag = (
-                "[red](required)[/red]" if field.get("required") else "[dim](optional)[/dim]"
-            )
-            name = field.get("name", "")
-            type_str = field.get("type", "")
-            desc = field.get("description", "")
+            required_tag = "[red](required)[/red]" if field.required else "[dim](optional)[/dim]"
+            name = field.name
+            type_str = field.type
+            desc = field.description
             console.print(f"  [cyan]{name:<30}[/cyan] {type_str:<12} {required_tag}  {desc}")
     else:
         console.print("\n[dim]No field metadata available.[/dim]")
@@ -1755,13 +1753,15 @@ def catalog_export() -> None:
             {
                 "kind": entry.kind,
                 "description": entry.description,
-                "fields": entry.fields,
+                "fields": [f.model_dump() for f in entry.fields],
+                "groups": [g.model_dump() for g in entry.groups],
                 "step_templates": [
                     {
                         "id": s.id,
                         "description": s.description,
                         "condition": s.condition,
                         "code_block": s.code_block,
+                        "group": s.group,
                     }
                     for s in entry.step_templates
                 ],

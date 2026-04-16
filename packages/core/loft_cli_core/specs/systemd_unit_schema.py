@@ -25,13 +25,17 @@ class SystemdUnitConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     unit_name: str = Field(
-        description="Service unit name without the .service suffix, e.g. 'myapp'."
+        description="Service unit name without the .service suffix, e.g. 'myapp'.",
+        json_schema_extra={"placeholder": "myapp"},
     )
     description: str = Field(
         default="",
         description="Human-readable description of the service, used in the unit file Description= field.",
     )
-    exec_start: str = Field(description="Command to execute to start the service.")
+    exec_start: str = Field(
+        description="Command to execute to start the service.",
+        json_schema_extra={"placeholder": "/usr/bin/myapp serve"},
+    )
     exec_stop: str | None = Field(
         default=None, description="Optional command to stop the service gracefully."
     )
@@ -43,6 +47,7 @@ class SystemdUnitConfig(BaseModel):
     restart: str = Field(
         default="on-failure",
         description="Restart policy: 'no', 'always', 'on-failure', or 'on-abnormal'.",
+        json_schema_extra={"options": ["no", "always", "on-failure", "on-abnormal"]},
     )
     restart_sec: int = Field(
         default=5, description="Seconds to wait before restarting the service after a failure."
@@ -60,6 +65,7 @@ class SystemdUnitConfig(BaseModel):
     type: str = Field(
         default="simple",
         description="Systemd service type: 'simple', 'forking', 'oneshot', or 'notify'.",
+        json_schema_extra={"options": ["simple", "forking", "oneshot", "notify"]},
     )
     wanted_by: str = Field(
         default="multi-user.target",
@@ -81,7 +87,9 @@ class LogRotateConfig(BaseModel):
     )
     rotate: int = Field(default=7, description="Number of rotated log files to keep.")
     frequency: str = Field(
-        default="daily", description="Rotation frequency: 'daily', 'weekly', or 'monthly'."
+        default="daily",
+        description="Rotation frequency: 'daily', 'weekly', or 'monthly'.",
+        json_schema_extra={"options": ["daily", "weekly", "monthly"]},
     )
     compress: bool = Field(
         default=True, description="Set to true to compress rotated log files with gzip."
@@ -89,6 +97,7 @@ class LogRotateConfig(BaseModel):
     max_size: str = Field(
         default="",
         description="Rotate when the log exceeds this size, e.g. '100M'. Empty disables size-based rotation.",
+        json_schema_extra={"placeholder": "100M"},
     )
 
 

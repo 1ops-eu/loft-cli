@@ -7,13 +7,22 @@ self-describing in terms of when their steps are active.
 Supported condition types
 -------------------------
 
-**Field presence** — true when the value at the path is not None/empty::
+**Field presence** — true when the value at the path is not None/empty.
+Two equivalent syntaxes are accepted::
 
-    {"field_present": "wireguard.enabled"}
+    {"field_present": "wireguard.enabled"}          # original form
+    {"field": "wireguard.enabled", "present": true}  # compact form
 
-**Field equality** — true when the value at the path equals *value*::
+**Field equality** — true when the value at the path equals *value*.
+Two equivalent syntaxes are accepted::
 
-    {"field_equals": {"path": "host.os_family", "value": "debian"}}
+    {"field_equals": {"path": "ssh.port", "value": 2222}}   # original form
+    {"field": "ssh.port", "equals": 2222}                     # compact form
+
+**Array containment** — true when the value at the path is a list that
+contains the specified element::
+
+    {"field": "admin_user.groups", "contains": "sudo"}        # compact form only
 
 **Boolean combinations**::
 
@@ -31,7 +40,13 @@ Example usage inside a StepTemplate::
     StepTemplate(
         id="wireguard_setup",
         description="Generate WireGuard keypair and write server config",
-        condition={"field_present": "wireguard.enabled"},
+        condition={"field": "wireguard.enabled", "present": true},
+    )
+
+    StepTemplate(
+        id="nopasswd_sudoers",
+        description="Grant passwordless sudo when user is in the sudo group",
+        condition={"field": "admin_user.groups", "contains": "sudo"},
     )
 """
 
@@ -70,6 +85,28 @@ def evaluate_condition(condition: dict, context: dict) -> bool:
     paths always return ``False`` rather than raising an exception.
     """
     if not isinstance(condition, dict):
+        return False
+
+    # ── compact form: {"field": "path", "present": true} ─────────────
+    # ── compact form: {"field": "path", "equals": value} ─────────────
+    if "field" in condition:
+        path: str = condition["field"]
+        if condition.get("present") is True:
+            value = _resolve_path(path, context)
+            if value is None:
+                return False
+            return not (value == "" or value == [] or value is False)
+        if "equals" in condition:
+            expected = condition["equals"]
+            value = _resolve_path(path, context)
+            return value == expected
+        if "contains" in condition:
+            element = condition["contains"]
+            value = _resolve_path(path, context)
+            if not isinstance(value, list):
+                return False
+            return element in value
+        # "field" key present but no recognised operator — unknown
         return False
 
     # ── field_present ──────────────────────────────────────────────────

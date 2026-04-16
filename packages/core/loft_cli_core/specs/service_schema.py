@@ -55,7 +55,9 @@ class PostgresBlock(BaseModel):
         default=True, description="Set to true to install and configure PostgreSQL on this server."
     )
     version: str = Field(
-        default="16", description="PostgreSQL major version to install, e.g. '16' or '15'."
+        default="16",
+        description="PostgreSQL major version to install, e.g. '16' or '15'.",
+        json_schema_extra={"options": ["16", "15", "14"]},
     )
     listen_addresses: list[str] = Field(
         default_factory=lambda: ["127.0.0.1"],

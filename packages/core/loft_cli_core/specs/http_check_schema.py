@@ -25,7 +25,10 @@ class HttpCheckConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    url: str = Field(description="URL to GET for the readiness check.")
+    url: str = Field(
+        description="URL to GET for the readiness check.",
+        json_schema_extra={"placeholder": "http://localhost:8080/healthz"},
+    )
     expected_status: int = Field(
         default=200, description="HTTP status code that indicates a passing check."
     )

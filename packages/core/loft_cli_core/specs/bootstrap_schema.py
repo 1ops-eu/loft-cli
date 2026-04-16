@@ -11,7 +11,8 @@ class MetaBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(
-        description="Human-readable name for this spec, used as the inventory key and in log output."
+        description="Human-readable name for this spec, used as the inventory key and in log output.",
+        json_schema_extra={"placeholder": "e.g. my-server"},
     )
     description: str = Field(
         default="", description="Optional longer description of this spec's purpose."
@@ -32,6 +33,7 @@ class HostBlock(BaseModel):
     os_family: str = Field(
         default="debian",
         description="OS family on the target server. Currently only 'debian' (Debian/Ubuntu) is supported.",
+        json_schema_extra={"options": ["debian"]},
     )
     provider: str = Field(
         default="",
@@ -73,6 +75,7 @@ class AdminUserBlock(BaseModel):
     pubkeys: list[str] = Field(
         default_factory=list,
         description="List of SSH public keys to install in the admin user's authorized_keys file.",
+        json_schema_extra={"placeholder": "~/.ssh/id_ed25519.pub"},
     )
 
 
@@ -116,6 +119,7 @@ class FirewallBlock(BaseModel):
     provider: str = Field(
         default="ufw",
         description="Firewall provider to configure. Currently only 'ufw' is supported.",
+        json_schema_extra={"options": ["ufw"]},
     )
     ssh_only: bool = Field(
         default=True,
@@ -128,6 +132,7 @@ class FirewallBlock(BaseModel):
     allow_ports: list[AllowPortRule] = Field(
         default_factory=list,
         description="Additional inbound port rules to add beyond the SSH default.",
+        json_schema_extra={"placeholder": "80/tcp"},
     )
 
 
@@ -141,16 +146,22 @@ class WireGuardBlock(BaseModel):
         default="wg0", description="WireGuard network interface name to create on the server."
     )
     address: str = Field(
-        default="", description="Server VPN interface CIDR address, e.g. '10.10.0.1/24'."
+        default="",
+        description="Server VPN interface CIDR address, e.g. '10.10.0.1/24'.",
+        json_schema_extra={"placeholder": "10.10.0.1/24"},
     )
     private_key_file: str = Field(
         default="", description="Path to the server's Curve25519 WireGuard private key file."
     )
     endpoint: str = Field(
-        default="", description="Server's public WireGuard endpoint, e.g. '192.168.56.10:51820'."
+        default="",
+        description="Server's public WireGuard endpoint, e.g. '192.168.56.10:51820'.",
+        json_schema_extra={"placeholder": "vpn.example.com:51820"},
     )
     peer_address: str = Field(
-        default="", description="Client/peer VPN IP CIDR, e.g. '10.10.0.2/32'."
+        default="",
+        description="Client/peer VPN IP CIDR, e.g. '10.10.0.2/32'.",
+        json_schema_extra={"placeholder": "10.10.0.2/32"},
     )
     persistent_keepalive: int = Field(
         default=25, description="WireGuard PersistentKeepalive interval in seconds."

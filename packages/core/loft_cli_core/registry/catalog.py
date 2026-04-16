@@ -5,6 +5,14 @@ fields, step templates, and observable outputs.  This registry makes
 loft-cli self-describing: ``loft-cli catalog list/show/export`` all draw
 from this registry.
 
+Models
+------
+- ``FieldTemplate`` — flat field descriptor with type, default, options.
+- ``GroupTemplate`` — logical grouping of fields (maps to a form section in UIs).
+- ``StepTemplate`` — conditional step blueprint with optional group assignment.
+- ``OutputTemplate`` — declares what a kind produces after apply.
+- ``CatalogEntry`` — top-level self-description of a registered kind.
+
 Extending the catalog from an external addon
 ---------------------------------------------
 External addons register catalog entries the same way they register spec
@@ -33,7 +41,38 @@ order) followed by addon-registered entries — this is the natural result of
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
+
+
+class FieldTemplate(BaseModel):
+    """Flat field descriptor extracted from a Pydantic spec model.
+
+    Contains only data-level metadata — no UI concerns (ui_type, depends_on).
+    UI layers infer widget types from ``type``, ``options``, and ``default``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str  # dot-path: "timer.timer_name"
+    type: str  # Python type: "str", "bool", "int", "dict[str, str]", "list[str]"
+    required: bool = False
+    description: str = ""
+    default: Any = None  # JSON-serializable default value
+    placeholder: str = ""  # hint text from json_schema_extra
+    options: list[str] = []  # preset choices from json_schema_extra
+    group: str = ""  # derived from model nesting prefix
+
+
+class GroupTemplate(BaseModel):
+    """Logical grouping of fields — maps to a form section in UIs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str  # machine key: "timer", "admin_user"
+    label: str  # human label: "Timer Settings", "Admin User"
+    description: str = ""
 
 
 class OutputTemplate(BaseModel):
@@ -54,7 +93,8 @@ class StepTemplate(BaseModel):
     id: str
     description: str
     condition: dict | None = None  # evaluated by Condition DSL (see conditions.py)
-    code_block: str | None = None  # shell command template with <placeholders>
+    code_block: str | None = None  # shell template; {{field.path}} for interpolation
+    group: str = ""  # links step to a GroupTemplate.name
 
 
 class CatalogEntry(BaseModel):
@@ -64,7 +104,8 @@ class CatalogEntry(BaseModel):
 
     kind: str
     description: str
-    fields: list[dict] = []
+    fields: list[FieldTemplate] = []
+    groups: list[GroupTemplate] = []
     step_templates: list[StepTemplate] = []
     outputs: list[OutputTemplate] = []
 

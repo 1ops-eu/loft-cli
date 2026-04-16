@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from loft_cli_core.registry.catalog import (
     CatalogEntry,
+    FieldTemplate,
+    GroupTemplate,
     OutputTemplate,
     StepTemplate,
     get_catalog_entry,
@@ -83,6 +85,8 @@ __all__ = [
     "CatalogEntry",
     "StepTemplate",
     "OutputTemplate",
+    "FieldTemplate",
+    "GroupTemplate",
     # Condition DSL
     "evaluate_condition",
     # Addon loader

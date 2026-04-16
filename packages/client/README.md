@@ -161,6 +161,9 @@ Mode selection: `--mode auto` (default) tries agent first, falls back to client.
 | `inventory list` | List all servers in local inventory |
 | `inventory show <id>` | Show server details |
 | `rotate-secret <spec>` | Rotate a secret (password_env) and re-apply |
+| `catalog list` | List all registered spec kinds with descriptions |
+| `catalog show <kind>` | Show fields, steps, and outputs for a kind (`-c` for code blocks) |
+| `catalog export` | Serialize all catalog entries to JSON (stdout) |
 
 ---
 
@@ -239,7 +242,11 @@ sudo visudo -f /etc/sudoers.d/wireguard-loft-cli
 
 ## Built-in Addon Registration
 
-`_builtins.py` registers all built-in spec kinds (bootstrap, service, file_template, compose_project, stack, http_check, systemd_unit, systemd_timer, backup_job, postgres_ensure) via the `loft_cli.addons` entry_points group. This happens automatically when the package is imported — no explicit registration calls needed from user code.
+`_builtins.py` registers all built-in spec kinds (bootstrap, service, file_template, compose_project, stack, http_check, systemd_unit, systemd_timer, backup_job, postgres_ensure, package) via the `loft_cli.addons` entry_points group. This happens automatically when the package is imported — no explicit registration calls needed from user code.
+
+Each catalog entry includes `FieldTemplate` objects (extracted from Pydantic models via `_extract_fields_from_model()`), `GroupTemplate` definitions (logical field groupings like "Meta", "Host", "Login", plus kind-specific groups), and `StepTemplate` objects with `group` assignments linking steps to their field groups. The field extractor recursively walks Pydantic models, expanding nested blocks with dot-notation names and extracting `json_schema_extra` metadata (placeholder, options).
+
+Catalog step templates use `{{field.path}}` placeholders in `code_block` values for field interpolation by downstream consumers (e.g. the website frontend). Step conditions use the compact condition DSL format (`{"field": "path", "equals": value}` / `{"field": "path", "present": true}`) with support for compound operators (`all`, `any`, `not`).
 
 ---
 

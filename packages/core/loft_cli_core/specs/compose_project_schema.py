@@ -176,7 +176,8 @@ class ComposeProjectBlock(BaseModel):
 
     name: str = Field(description="Docker Compose project name (used as the --project-name flag).")
     directory: str = Field(
-        description="Absolute path on the remote server where the project files are uploaded."
+        description="Absolute path on the remote server where the project files are uploaded.",
+        json_schema_extra={"placeholder": "/opt/myapp"},
     )
     compose_file: str = Field(
         default="docker-compose.yml",
