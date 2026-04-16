@@ -42,6 +42,7 @@ class TimerConfig(BaseModel):
         description=(
             "Human-readable description shown in systemctl status output and " "journal logs."
         ),
+        json_schema_extra={"placeholder": "Daily database backup"},
     )
     on_calendar: str = Field(
         description=(
@@ -105,10 +106,12 @@ class TimerServiceConfig(BaseModel):
             "OS user to run the command as. Defaults to root. Use a non-root "
             "user when the script doesn't need elevated privileges."
         ),
+        json_schema_extra={"placeholder": "root"},
     )
     group: str = Field(
         default="root",
         description="OS group to run the command as. Typically matches the user.",
+        json_schema_extra={"placeholder": "root"},
     )
     working_directory: str | None = Field(
         default=None,
@@ -126,6 +129,7 @@ class TimerServiceConfig(BaseModel):
             "Each pair becomes an Environment= line in the .service unit file, "
             "e.g. DB_HOST=127.0.0.1, LOG_LEVEL=info."
         ),
+        json_schema_extra={"placeholder": "KEY=value"},
     )
 
 
@@ -134,15 +138,25 @@ class SystemdTimerLoginBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user: str = Field(default="admin", description="SSH username for connecting to the server.")
+    user: str = Field(
+        default="admin",
+        description="SSH username for connecting to the server.",
+        json_schema_extra={"placeholder": "admin"},
+    )
     private_key: str = Field(
-        default="~/.ssh/id_ed25519", description="Path to the SSH private key for this connection."
+        default="~/.ssh/id_ed25519",
+        description="Path to the SSH private key for this connection.",
+        json_schema_extra={"placeholder": "~/.ssh/id_ed25519"},
     )
     password: str | None = Field(
-        default=None, description="SSH password. Use only when key auth is not available."
+        default=None,
+        description="SSH password. Use only when key auth is not available.",
+        json_schema_extra={"placeholder": "Leave empty for key-based auth"},
     )
     port: int = Field(
-        default=2222, description="SSH port on the server (post-bootstrap default is 2222)."
+        default=2222,
+        description="SSH port on the server (post-bootstrap default is 2222).",
+        json_schema_extra={"placeholder": "2222"},
     )
 
 
@@ -150,7 +164,9 @@ class SystemdTimerLocalBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state_dir: str = Field(
-        default="", description="Override the local state directory. Defaults to ~/.loft-cli/."
+        default="",
+        description="Override the local state directory. Defaults to ~/.loft-cli/.",
+        json_schema_extra={"placeholder": "~/.loft-cli/"},
     )
     inventory: InventoryBlock = Field(
         default_factory=InventoryBlock, description="Controls local inventory database recording."

@@ -30,15 +30,25 @@ class StackLoginBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user: str = Field(default="admin", description="SSH username for connecting to the server.")
+    user: str = Field(
+        default="admin",
+        description="SSH username for connecting to the server.",
+        json_schema_extra={"placeholder": "admin"},
+    )
     private_key: str = Field(
-        default="~/.ssh/id_ed25519", description="Path to the SSH private key for this connection."
+        default="~/.ssh/id_ed25519",
+        description="Path to the SSH private key for this connection.",
+        json_schema_extra={"placeholder": "~/.ssh/id_ed25519"},
     )
     password: str | None = Field(
-        default=None, description="SSH password. Use only when key auth is not available."
+        default=None,
+        description="SSH password. Use only when key auth is not available.",
+        json_schema_extra={"placeholder": "Leave empty for key-based auth"},
     )
     port: int = Field(
-        default=2222, description="SSH port on the server (post-bootstrap default is 2222)."
+        default=2222,
+        description="SSH port on the server (post-bootstrap default is 2222).",
+        json_schema_extra={"placeholder": "2222"},
     )
 
 
@@ -46,7 +56,9 @@ class StackLocalBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state_dir: str = Field(
-        default="", description="Override the local state directory. Defaults to ~/.loft-cli/."
+        default="",
+        description="Override the local state directory. Defaults to ~/.loft-cli/.",
+        json_schema_extra={"placeholder": "~/.loft-cli/"},
     )
     inventory: InventoryBlock = Field(
         default_factory=InventoryBlock, description="Controls local inventory database recording."
@@ -64,9 +76,24 @@ class StackResourceBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(description="Unique resource name within the stack, e.g. 'traefik-config'.")
+    name: str = Field(
+        description="Unique resource name within the stack, e.g. 'traefik-config'.",
+        json_schema_extra={"placeholder": "e.g. traefik-config"},
+    )
     kind: str = Field(
-        description="Spec kind for this resource: 'file_template', 'compose_project', etc."
+        description="Spec kind for this resource: 'file_template', 'compose_project', etc.",
+        json_schema_extra={
+            "options": [
+                "file_template",
+                "compose_project",
+                "http_check",
+                "systemd_unit",
+                "systemd_timer",
+                "backup_job",
+                "postgres_ensure",
+                "package",
+            ]
+        },
     )
     config: dict = Field(
         default_factory=dict, description="Kind-specific configuration block for this resource."
@@ -74,6 +101,7 @@ class StackResourceBlock(BaseModel):
     depends_on: list[str] = Field(
         default_factory=list,
         description="Names of other resources in this stack that must be applied first.",
+        json_schema_extra={"placeholder": "e.g. traefik-config"},
     )
 
 

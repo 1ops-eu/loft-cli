@@ -259,3 +259,123 @@ class TestCatalogExport:
             "package",
         }
         assert expected.issubset(exported_kinds)
+
+
+class TestCatalogExportFields:
+    """Validate FieldTemplate structure in export JSON."""
+
+    def _export(self):
+        result = runner.invoke(app, ["catalog", "export"])
+        assert result.exit_code == 0
+        return json.loads(result.output)
+
+    def test_each_kind_has_fields_list(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            assert isinstance(kind_obj["fields"], list)
+            assert len(kind_obj["fields"]) > 0, f"Kind '{kind_obj['kind']}' has no fields"
+
+    def test_field_has_required_keys(self):
+        data = self._export()
+        required_keys = {
+            "name",
+            "type",
+            "required",
+            "description",
+            "default",
+            "placeholder",
+            "options",
+            "group",
+        }
+        for kind_obj in data["kinds"]:
+            for field in kind_obj["fields"]:
+                missing = required_keys - set(field.keys())
+                assert not missing, (
+                    f"Field '{field.get('name', '?')}' in kind '{kind_obj['kind']}' "
+                    f"missing keys: {missing}"
+                )
+
+    def test_field_types_are_strings(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            for field in kind_obj["fields"]:
+                assert isinstance(
+                    field["type"], str
+                ), f"Field '{field['name']}' type should be str, got {type(field['type'])}"
+
+    def test_field_options_are_string_lists(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            for field in kind_obj["fields"]:
+                assert isinstance(field["options"], list)
+                for opt in field["options"]:
+                    assert isinstance(opt, str)
+
+    def test_bootstrap_has_expected_fields(self):
+        data = self._export()
+        kinds_map = {k["kind"]: k for k in data["kinds"]}
+        field_names = {f["name"] for f in kinds_map["bootstrap"]["fields"]}
+        assert "meta.name" in field_names
+        assert "host.address" in field_names
+        assert "login.user" in field_names
+
+    def test_fields_with_options_have_nonempty_lists(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            for field in kind_obj["fields"]:
+                if field["options"]:
+                    assert len(field["options"]) >= 1
+
+
+class TestCatalogExportGroups:
+    """Validate GroupTemplate structure in export JSON."""
+
+    def _export(self):
+        result = runner.invoke(app, ["catalog", "export"])
+        assert result.exit_code == 0
+        return json.loads(result.output)
+
+    def test_each_kind_has_groups_list(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            assert "groups" in kind_obj
+            assert isinstance(kind_obj["groups"], list)
+            assert len(kind_obj["groups"]) > 0, f"Kind '{kind_obj['kind']}' has no groups"
+
+    def test_group_has_required_keys(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            for group in kind_obj["groups"]:
+                assert "name" in group
+                assert "label" in group
+                assert "description" in group
+
+    def test_group_names_unique_per_kind(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            names = [g["name"] for g in kind_obj["groups"]]
+            assert len(names) == len(
+                set(names)
+            ), f"Kind '{kind_obj['kind']}' has duplicate group names"
+
+    def test_field_groups_reference_valid_groups(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            group_names = {g["name"] for g in kind_obj["groups"]}
+            for field in kind_obj["fields"]:
+                if field["group"]:
+                    assert field["group"] in group_names, (
+                        f"Field '{field['name']}' in kind '{kind_obj['kind']}' "
+                        f"references unknown group '{field['group']}'"
+                    )
+
+    def test_step_groups_reference_valid_groups(self):
+        data = self._export()
+        for kind_obj in data["kinds"]:
+            group_names = {g["name"] for g in kind_obj["groups"]}
+            for step in kind_obj["step_templates"]:
+                if step.get("group"):
+                    assert step["group"] in group_names, (
+                        f"Step '{step['id']}' in kind '{kind_obj['kind']}' "
+                        f"references unknown group '{step['group']}'"
+                    )

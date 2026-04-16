@@ -32,24 +32,33 @@ class BackupSource(BaseModel):
     database: str | None = Field(
         default=None,
         description="PostgreSQL database name to dump. Required when type is 'postgres_dump'.",
+        json_schema_extra={"placeholder": "e.g. myapp_production"},
     )
     host: str = Field(
         default="localhost",
         description="PostgreSQL server hostname. Used when type is 'postgres_dump'.",
+        json_schema_extra={"placeholder": "localhost"},
     )
     port: int = Field(
-        default=5432, description="PostgreSQL port number. Used when type is 'postgres_dump'."
+        default=5432,
+        description="PostgreSQL port number. Used when type is 'postgres_dump'.",
+        json_schema_extra={"placeholder": "5432"},
     )
     user: str = Field(
         default="postgres",
         description="PostgreSQL user for pg_dump. Used when type is 'postgres_dump'.",
+        json_schema_extra={"placeholder": "postgres"},
     )
     docker_exec: str | None = Field(
-        default=None, description="Docker container name to run pg_dump inside via 'docker exec'."
+        default=None,
+        description="Docker container name to run pg_dump inside via 'docker exec'.",
+        json_schema_extra={"placeholder": "e.g. my-postgres"},
     )
     # directory fields
     path: str | None = Field(
-        default=None, description="Filesystem path to back up. Required when type is 'directory'."
+        default=None,
+        description="Filesystem path to back up. Required when type is 'directory'.",
+        json_schema_extra={"placeholder": "/var/data/myapp"},
     )
 
 
@@ -72,6 +81,7 @@ class BackupRetention(BaseModel):
     count: int = Field(
         default=7,
         description="Number of most recent backup files to keep. Older files are deleted automatically.",
+        json_schema_extra={"placeholder": "7"},
     )
 
 
@@ -81,7 +91,8 @@ class BackupJobConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(
-        description="Job name used for script and systemd timer naming, e.g. 'postgres-daily'."
+        description="Job name used for script and systemd timer naming, e.g. 'postgres-daily'.",
+        json_schema_extra={"placeholder": "e.g. postgres-daily"},
     )
     source: BackupSource = Field(
         description="Source to back up: a PostgreSQL database or a filesystem directory."
@@ -96,6 +107,10 @@ class BackupJobConfig(BaseModel):
     schedule: str = Field(
         default="*-*-* 02:00:00",
         description="Systemd OnCalendar expression for backup scheduling, e.g. '*-*-* 02:00:00' for 2am daily.",
+        json_schema_extra={
+            "placeholder": "*-*-* 02:00:00",
+            "options": ["daily", "*-*-* 02:00:00", "hourly", "weekly"],
+        },
     )
 
 
@@ -104,15 +119,25 @@ class BackupJobLoginBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user: str = Field(default="admin", description="SSH username for connecting to the server.")
+    user: str = Field(
+        default="admin",
+        description="SSH username for connecting to the server.",
+        json_schema_extra={"placeholder": "admin"},
+    )
     private_key: str = Field(
-        default="~/.ssh/id_ed25519", description="Path to the SSH private key for this connection."
+        default="~/.ssh/id_ed25519",
+        description="Path to the SSH private key for this connection.",
+        json_schema_extra={"placeholder": "~/.ssh/id_ed25519"},
     )
     password: str | None = Field(
-        default=None, description="SSH password. Use only when key auth is not available."
+        default=None,
+        description="SSH password. Use only when key auth is not available.",
+        json_schema_extra={"placeholder": "Leave empty for key-based auth"},
     )
     port: int = Field(
-        default=2222, description="SSH port on the server (post-bootstrap default is 2222)."
+        default=2222,
+        description="SSH port on the server (post-bootstrap default is 2222).",
+        json_schema_extra={"placeholder": "2222"},
     )
 
 
@@ -120,7 +145,9 @@ class BackupJobLocalBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state_dir: str = Field(
-        default="", description="Override the local state directory. Defaults to ~/.loft-cli/."
+        default="",
+        description="Override the local state directory. Defaults to ~/.loft-cli/.",
+        json_schema_extra={"placeholder": "~/.loft-cli/"},
     )
     inventory: InventoryBlock = Field(
         default_factory=InventoryBlock, description="Controls local inventory database recording."

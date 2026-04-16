@@ -24,13 +24,29 @@ class TemplateFileBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    src: str = Field(description="Local Jinja2 template path relative to the spec file.")
-    dest: str = Field(description="Absolute remote path where the rendered file is uploaded.")
-    mode: str = Field(
-        default="0644", description="File permissions as an octal string, e.g. '0644'."
+    src: str = Field(
+        description="Local Jinja2 template path relative to the spec file.",
+        json_schema_extra={"placeholder": "templates/config.yml.j2"},
     )
-    owner: str = Field(default="root", description="OS user that owns the uploaded file.")
-    group: str = Field(default="root", description="OS group that owns the uploaded file.")
+    dest: str = Field(
+        description="Absolute remote path where the rendered file is uploaded.",
+        json_schema_extra={"placeholder": "/etc/myapp/config.yml"},
+    )
+    mode: str = Field(
+        default="0644",
+        description="File permissions as an octal string, e.g. '0644'.",
+        json_schema_extra={"placeholder": "0644"},
+    )
+    owner: str = Field(
+        default="root",
+        description="OS user that owns the uploaded file.",
+        json_schema_extra={"placeholder": "root"},
+    )
+    group: str = Field(
+        default="root",
+        description="OS group that owns the uploaded file.",
+        json_schema_extra={"placeholder": "root"},
+    )
 
 
 class FileTemplateLoginBlock(BaseModel):
@@ -38,15 +54,25 @@ class FileTemplateLoginBlock(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user: str = Field(default="admin", description="SSH username for connecting to the server.")
+    user: str = Field(
+        default="admin",
+        description="SSH username for connecting to the server.",
+        json_schema_extra={"placeholder": "admin"},
+    )
     private_key: str = Field(
-        default="~/.ssh/id_ed25519", description="Path to the SSH private key for this connection."
+        default="~/.ssh/id_ed25519",
+        description="Path to the SSH private key for this connection.",
+        json_schema_extra={"placeholder": "~/.ssh/id_ed25519"},
     )
     password: str | None = Field(
-        default=None, description="SSH password. Use only when key auth is not available."
+        default=None,
+        description="SSH password. Use only when key auth is not available.",
+        json_schema_extra={"placeholder": "Leave empty for key-based auth"},
     )
     port: int = Field(
-        default=2222, description="SSH port on the server (post-bootstrap default is 2222)."
+        default=2222,
+        description="SSH port on the server (post-bootstrap default is 2222).",
+        json_schema_extra={"placeholder": "2222"},
     )
 
 
@@ -54,7 +80,9 @@ class FileTemplateLocalBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state_dir: str = Field(
-        default="", description="Override the local state directory. Defaults to ~/.loft-cli/."
+        default="",
+        description="Override the local state directory. Defaults to ~/.loft-cli/.",
+        json_schema_extra={"placeholder": "~/.loft-cli/"},
     )
     inventory: InventoryBlock = Field(
         default_factory=InventoryBlock, description="Controls local inventory database recording."
@@ -74,7 +102,9 @@ class FileTemplateSpec(BaseModel):
         description="List of Jinja2 templates to render and upload. At least one required."
     )
     variables: dict[str, str] = Field(
-        default_factory=dict, description="Variables available to all templates during rendering."
+        default_factory=dict,
+        description="Variables available to all templates during rendering.",
+        json_schema_extra={"placeholder": "KEY=value"},
     )
     local: FileTemplateLocalBlock = Field(default_factory=FileTemplateLocalBlock)
     checks: list[CheckBlock] = Field(default_factory=list)

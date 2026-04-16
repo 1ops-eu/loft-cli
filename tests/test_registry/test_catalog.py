@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from loft_cli_core.registry.catalog import (
     CatalogEntry,
+    FieldTemplate,
+    GroupTemplate,
     OutputTemplate,
     StepTemplate,
     get_catalog_entry,
@@ -312,3 +314,195 @@ class TestBuiltinCatalogEntries:
         assert CatalogEntry is not None
         assert StepTemplate is not None
         assert OutputTemplate is not None
+
+
+# ------------------------------------------------------------------ #
+# FieldTemplate and GroupTemplate model tests
+# ------------------------------------------------------------------ #
+
+
+class TestFieldTemplate:
+    def test_field_template_minimal(self):
+        ft = FieldTemplate(name="host.address", type="str")
+        assert ft.name == "host.address"
+        assert ft.type == "str"
+        assert ft.required is False
+        assert ft.description == ""
+        assert ft.default is None
+        assert ft.placeholder == ""
+        assert ft.options == []
+        assert ft.group == ""
+
+    def test_field_template_full(self):
+        ft = FieldTemplate(
+            name="firewall.provider",
+            type="str",
+            required=True,
+            description="Firewall provider to use.",
+            default="ufw",
+            placeholder="e.g. ufw",
+            options=["ufw", "nftables"],
+            group="firewall",
+        )
+        assert ft.required is True
+        assert ft.default == "ufw"
+        assert ft.options == ["ufw", "nftables"]
+        assert ft.group == "firewall"
+
+    def test_field_template_extra_forbid(self):
+        with pytest.raises(ValidationError):
+            FieldTemplate(name="x", type="str", bad_field="oops")
+
+
+class TestGroupTemplate:
+    def test_group_template_minimal(self):
+        gt = GroupTemplate(name="meta", label="Meta")
+        assert gt.name == "meta"
+        assert gt.label == "Meta"
+        assert gt.description == ""
+
+    def test_group_template_with_description(self):
+        gt = GroupTemplate(
+            name="timer", label="Timer Settings", description="Configure the schedule."
+        )
+        assert gt.description == "Configure the schedule."
+
+    def test_group_template_extra_forbid(self):
+        with pytest.raises(ValidationError):
+            GroupTemplate(name="x", label="X", bad_field="oops")
+
+
+class TestStepTemplateGroup:
+    def test_step_template_has_group_field(self):
+        step = StepTemplate(id="setup", description="Set up.", group="security")
+        assert step.group == "security"
+
+    def test_step_template_group_defaults_empty(self):
+        step = StepTemplate(id="setup", description="Set up.")
+        assert step.group == ""
+
+
+class TestCatalogEntryWithFieldsAndGroups:
+    def test_entry_with_fields(self):
+        entry = CatalogEntry(
+            kind="test",
+            description="Test.",
+            fields=[
+                FieldTemplate(name="host.address", type="str", required=True, group="host"),
+                FieldTemplate(name="ssh.port", type="int", default=2222, group="ssh"),
+            ],
+        )
+        assert len(entry.fields) == 2
+        assert entry.fields[0].name == "host.address"
+        assert entry.fields[1].default == 2222
+
+    def test_entry_with_groups(self):
+        entry = CatalogEntry(
+            kind="test",
+            description="Test.",
+            groups=[
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="ssh", label="SSH Settings"),
+            ],
+        )
+        assert len(entry.groups) == 2
+        assert entry.groups[0].name == "host"
+
+
+# ------------------------------------------------------------------ #
+# Integration — validate structure of all built-in catalog entries
+# ------------------------------------------------------------------ #
+
+
+class TestBuiltinCatalogStructure:
+    """Validate that all built-in catalog entries have well-formed fields, groups, and steps."""
+
+    @pytest.fixture(autouse=True)
+    def _load(self):
+        from loft_cli_core.registry import load_addons
+
+        load_addons()
+
+    def test_all_kinds_have_fields(self):
+        for entry in list_catalog_entries():
+            assert len(entry.fields) > 0, f"Kind '{entry.kind}' has no fields"
+
+    def test_all_kinds_have_groups(self):
+        for entry in list_catalog_entries():
+            assert len(entry.groups) > 0, f"Kind '{entry.kind}' has no groups"
+
+    def test_all_fields_have_type(self):
+        for entry in list_catalog_entries():
+            for field in entry.fields:
+                assert field.type, f"Field '{field.name}' in kind '{entry.kind}' has no type"
+
+    def test_field_names_unique_per_kind(self):
+        for entry in list_catalog_entries():
+            names = [f.name for f in entry.fields]
+            assert len(names) == len(set(names)), (
+                f"Kind '{entry.kind}' has duplicate field names: "
+                f"{[n for n in names if names.count(n) > 1]}"
+            )
+
+    def test_group_names_unique_per_kind(self):
+        for entry in list_catalog_entries():
+            names = [g.name for g in entry.groups]
+            assert len(names) == len(set(names)), f"Kind '{entry.kind}' has duplicate group names"
+
+    def test_field_groups_reference_valid_groups(self):
+        """Every field.group value should match a GroupTemplate.name (or be empty)."""
+        for entry in list_catalog_entries():
+            group_names = {g.name for g in entry.groups}
+            for field in entry.fields:
+                if field.group:
+                    assert field.group in group_names, (
+                        f"Field '{field.name}' in kind '{entry.kind}' references "
+                        f"group '{field.group}' which doesn't exist. "
+                        f"Available: {group_names}"
+                    )
+
+    def test_step_groups_reference_valid_groups(self):
+        """Every step.group value should match a GroupTemplate.name (or be empty)."""
+        for entry in list_catalog_entries():
+            group_names = {g.name for g in entry.groups}
+            for step in entry.step_templates:
+                if step.group:
+                    assert step.group in group_names, (
+                        f"Step '{step.id}' in kind '{entry.kind}' references "
+                        f"group '{step.group}' which doesn't exist. "
+                        f"Available: {group_names}"
+                    )
+
+    def test_all_fields_have_description(self):
+        """Every field extracted from Pydantic models should have a description."""
+        for entry in list_catalog_entries():
+            for field in entry.fields:
+                # Skip structural fields (kind, meta) that may not have descriptions
+                if field.name in ("kind", "meta") or field.type.startswith("Literal["):
+                    continue
+                # Nested model references (capitalized type) may lack descriptions
+                if field.type[0].isupper() and "." not in field.name:
+                    continue
+                assert (
+                    field.description
+                ), f"Field '{field.name}' in kind '{entry.kind}' has no description"
+
+    def test_fields_with_options_have_nonempty_lists(self):
+        for entry in list_catalog_entries():
+            for field in entry.fields:
+                if field.options:
+                    assert len(field.options) > 0
+                    assert all(isinstance(o, str) for o in field.options)
+
+    def test_field_types_are_known_python_types(self):
+        """Field types should be recognizable Python type strings."""
+        known_prefixes = ("str", "int", "bool", "float", "list[", "dict[", "Literal[")
+        for entry in list_catalog_entries():
+            for field in entry.fields:
+                # Nested model types (e.g. MetaBlock) are also valid
+                if field.type[0].isupper():
+                    continue
+                assert any(field.type.startswith(p) for p in known_prefixes), (
+                    f"Field '{field.name}' in kind '{entry.kind}' has "
+                    f"unexpected type '{field.type}'"
+                )

@@ -434,6 +434,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="ssh", label="SSH"),
                 GroupTemplate(name="firewall", label="Firewall"),
                 GroupTemplate(name="wireguard", label="WireGuard"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -613,6 +615,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="nginx", label="Nginx"),
                 GroupTemplate(name="docker", label="Docker"),
                 GroupTemplate(name="containers", label="Containers"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -742,6 +746,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="templates", label="Templates"),
                 GroupTemplate(name="variables", label="Variables"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -793,6 +799,8 @@ def _register_catalog_entries() -> None:
                     label="Health Check",
                     description="Container and HTTP health checks after the stack starts.",
                 ),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -912,6 +920,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="host", label="Host"),
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="resources", label="Resources"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -954,6 +964,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="host", label="Host"),
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="check", label="Check"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -985,6 +997,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="host", label="Host"),
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="backup", label="Backup"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -1046,6 +1060,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="unit", label="Unit"),
                 GroupTemplate(name="logrotate", label="Logrotate"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -1115,6 +1131,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="timer", label="Timer"),
                 GroupTemplate(name="service", label="Service"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -1171,6 +1189,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="databases", label="Databases"),
                 GroupTemplate(name="extensions", label="Extensions"),
                 GroupTemplate(name="grants", label="Grants"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
@@ -1248,6 +1268,8 @@ def _register_catalog_entries() -> None:
                 GroupTemplate(name="host", label="Host"),
                 GroupTemplate(name="login", label="Login"),
                 GroupTemplate(name="packages", label="Packages"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
             ],
             step_templates=[
                 StepTemplate(
