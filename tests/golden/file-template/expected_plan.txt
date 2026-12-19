@@ -1,0 +1,23 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   nginx-app-config  (file_template)                                    │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  8  (5 remote, 3 local)                                               │
+│ Hash:   540c0c3e35ffe255…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     mkdir_etc_nginx_sites-availab…  Create parent directory for              
+                                       /etc/nginx/sites-available/app.example.… 
+ 2     upload_etc_nginx_sites-availa…  Upload rendered template to              
+                                       /etc/nginx/sites-available/app.example.… 
+ 3     chmod_etc_nginx_sites-availab…  Set permissions 0644 on                  
+                                       /etc/nginx/sites-available/app.example.… 
+ 4     chown_etc_nginx_sites-availab…  Set ownership root:root on               
+                                       /etc/nginx/sites-available/app.example.… 
+ 5     open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 6     update_file_template_metadata   Update file_template metadata in         
+                                       inventory for prod-node-1                
+ 7     record_file_template_run        Record file_template run metadata in     
+                                       inventory                                

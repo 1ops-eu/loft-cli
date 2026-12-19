@@ -1,0 +1,16 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   system-tools  (package)                                              │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  6  (3 remote, 3 local)                                               │
+│ Hash:   d6d0f4398da8c64e…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     apt_update                      Update apt package index                 
+ 2     apt_install_packages            Install packages: curl jq htop ncdu      
+ 3     open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 4     update_package_metadata         Update package metadata in inventory for 
+                                       prod-node-1                              
+ 5     record_package_run              Record package run metadata in inventory 

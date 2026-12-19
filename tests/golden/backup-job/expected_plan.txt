@@ -1,0 +1,29 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   db-backup  (backup_job)                                              │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  12  (8 remote, 3 local)                                              │
+│ Hash:   c729c294f557b43a…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     mkdir_backup_dest_app-db        Create backup destination directory      
+                                       /var/backups/loft-cli                    
+ 2     write_backup_script_app-db      Write backup script                      
+                                       /usr/local/bin/loft-cli-backup-app-db.sh 
+ 3     chmod_backup_script_app-db      Make backup script executable            
+ 4     write_backup_service_app-db     Write backup service file                
+                                       /etc/systemd/system/loft-cli-backup-app… 
+ 5     write_backup_timer_app-db       Write backup timer file                  
+                                       /etc/systemd/system/loft-cli-backup-app… 
+ 6     systemd_daemon_reload           Reload systemd daemon                    
+ 7     enable_start_backup_timer_app…  Enable and start                         
+                                       loft-cli-backup-app-db.timer             
+ 8     verify_backup_timer_app-db_ac…  Verify loft-cli-backup-app-db.timer is   
+                                       active                                   
+ 9     open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 10    update_backup_job_metadata      Update backup_job metadata in inventory  
+                                       for prod-node-1                          
+ 11    record_backup_job_run           Record backup_job run metadata in        
+                                       inventory                                

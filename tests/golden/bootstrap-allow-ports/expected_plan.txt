@@ -1,0 +1,59 @@
+Validation warnings:
+  ⚠ [WARNING] host.provider: Unknown provider ''; known providers: hetzner, 
+digitalocean, aws, gcp, azure, vultr, linode
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   server-with-open-ports  (bootstrap)                                  │
+│ Target: 203.0.113.20                                                         │
+│ Steps:  33  (24 remote, 6 local)                                             │
+│ Hash:   3c54671f5a7941bd…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_root          Verify root SSH access to                
+                                       203.0.113.20:22                          
+ 1     detect_os                       Detect remote OS (assert Debian/Ubuntu)  
+ 2     apt_update                      Update apt package index                 
+ 3     install_base_packages           Install base packages: ufw               
+ 4     create_admin_user               Create admin user 'admin' with sudo      
+ 5     configure_nopasswd_sudo         Grant admin passwordless sudo            
+ 6     secure_sudoers_file             Secure /etc/sudoers.d/admin (chmod 440)  
+ 7     install_authorized_keys         Install SSH authorized keys for admin    
+ 8     enable_pubkey_auth              Enable PubkeyAuthentication in sshd and  
+                                       reload                                   
+ 9     verify_admin_login_before_por…  [GATE] Verify admin SSH login before     
+                                       port change: admin@203.0.113.20:22       
+ 10    write_sshd_config_candidate     Configure SSH daemon: port=2222          
+                                       (root/password hardening deferred)       
+ 11    open_new_ssh_port_in_firewall   Open firewall for new SSH port 2222/tcp  
+ 12    validate_sshd_config            Validate sshd configuration (sshd -t)    
+ 13    reload_sshd                     Reload SSH daemon to apply config        
+ 14    verify_admin_login_on_new_port  [GATE] Verify admin SSH login:           
+                                       admin@203.0.113.20:2222                  
+ 15    disable_root_login              Disable root SSH login (PermitRootLogin  
+                                       no)                                      
+ 16    disable_password_auth           Disable SSH password authentication      
+ 17    ufw_default_deny_incoming       Firewall: default deny incoming          
+ 18    ufw_default_allow_outgoing      Firewall: default allow outgoing         
+ 19    ufw_allow_80_tcp                Firewall: allow 80/tcp (HTTP)            
+ 20    ufw_allow_443_tcp               Firewall: allow 443/tcp (HTTPS)          
+ 21    ufw_allow_51820_udp             Firewall: allow 51820/udp (WireGuard)    
+ 22    ufw_force_enable                Enable firewall (ufw --force enable)     
+ 23    reload_sshd_final               Reload SSH daemon to apply hardening     
+                                       changes                                  
+ 24    ensure_goss_dir                 Ensure ~/.goss/ directory exists on      
+                                       remote                                   
+ 25    ship_goss_file                  Ship goss spec to                        
+                                       ~/.goss/server-with-open-ports.yaml on   
+                                       remote                                   
+ 26    run_goss_validate               Run goss validate and display            
+                                       verification results                     
+ 27    backup_local_ssh_config         Backup local ~/.ssh/config               
+ 28    write_local_ssh_conf_d          Write local SSH conf.d entry:            
+                                       /home/bentstark/.ssh/conf.d/loft-cli/we… 
+ 29    ensure_include_directive        Ensure Include directive in              
+                                       ~/.ssh/config                            
+ 30    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 31    upsert_server_inventory         Upsert server record in inventory:       
+                                       web-node-1                               
+ 32    record_run_metadata             Record bootstrap run metadata in         
+                                       inventory                                

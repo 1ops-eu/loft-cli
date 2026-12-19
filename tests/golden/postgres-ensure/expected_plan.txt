@@ -1,0 +1,26 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   app-database-setup  (postgres_ensure)                                │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  10  (7 remote, 3 local)                                              │
+│ Hash:   b820e93e9794ce6c…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     pg_isready_gate                 Verify PostgreSQL is accepting           
+                                       connections                              
+ 2     ensure_user_app_user            Ensure PostgreSQL user 'app_user' exists 
+ 3     ensure_database_app_production  Ensure PostgreSQL database               
+                                       'app_production' exists with owner       
+                                       'app_user'                               
+ 4     ensure_extension_uuid-ossp_on…  Ensure extension 'uuid-ossp' on database 
+                                       'app_production'                         
+ 5     ensure_extension_pg_trgm_on_a…  Ensure extension 'pg_trgm' on database   
+                                       'app_production'                         
+ 6     grant_all_app_production_to_a…  Grant ALL on app_production to app_user  
+ 7     open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 8     update_postgres_ensure_metada…  Update postgres_ensure metadata in       
+                                       inventory for prod-node-1                
+ 9     record_postgres_ensure_run      Record postgres_ensure run metadata in   
+                                       inventory                                

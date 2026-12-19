@@ -1,0 +1,25 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   postgres-minimal  (service)                                          │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  14  (10 remote, 3 local)                                             │
+│ Hash:   0f9c1018aa0fec1b…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     detect_os                       Detect remote OS                         
+ 2     apt_update                      Update apt package index                 
+ 3     install_pgdg_prerequisites      Install PGDG repository prerequisites    
+ 4     add_pgdg_signing_key            Import PostgreSQL PGDG apt signing key   
+ 5     add_pgdg_source_list            Add PGDG apt repository source list      
+ 6     apt_update_pgdg                 Update apt package index (with PGDG      
+                                       repo)                                    
+ 7     install_postgres                Install PostgreSQL 16                    
+ 8     configure_postgres_listen       Configure PostgreSQL listen_addresses    
+ 9     enable_postgres                 Enable and start PostgreSQL service      
+ 10    postgres_ready_check            Verify PostgreSQL is ready               
+ 11    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 12    update_server_services_metada…  Update service metadata in inventory for 
+                                       prod-node-1                              
+ 13    record_service_run_metadata     Record service run metadata in inventory 

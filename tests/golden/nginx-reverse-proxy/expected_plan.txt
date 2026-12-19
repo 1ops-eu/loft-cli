@@ -1,0 +1,25 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   nginx-proxy  (service)                                               │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  14  (10 remote, 3 local)                                             │
+│ Hash:   e20b9b069befe8e1…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     detect_os                       Detect remote OS                         
+ 2     apt_update                      Update apt package index                 
+ 3     install_nginx                   Install nginx                            
+ 4     enable_nginx                    Enable and start nginx service           
+ 5     remove_nginx_default_site       Remove default nginx site                
+ 6     write_nginx_site_app_example_…  Write nginx site config for              
+                                       app.example.com                          
+ 7     enable_nginx_site_app_example…  Enable nginx site: app.example.com       
+ 8     validate_nginx_config           Validate nginx configuration             
+ 9     reload_nginx                    Reload nginx to apply configuration      
+ 10    nginx_config_check              Verify nginx configuration is valid      
+ 11    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 12    update_server_services_metada…  Update service metadata in inventory for 
+                                       prod-node-1                              
+ 13    record_service_run_metadata     Record service run metadata in inventory 

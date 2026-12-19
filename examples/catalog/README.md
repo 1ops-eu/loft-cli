@@ -1,13 +1,13 @@
 # loft-cli catalog — feature catalog introspection
 
 The `loft-cli catalog` commands let you introspect the full catalog of spec
-kinds registered in loft-cli (including any installed addon kinds).
+kinds and first-class services registered in loft-cli (including any installed addon kinds).
 
 ## Commands
 
 ### catalog list
 
-Print a table of all registered kinds with short descriptions:
+Print a table of all registered base spec kinds with short descriptions:
 
 ```
 $ loft-cli catalog list
@@ -25,12 +25,32 @@ postgres_ensure     Ensure PostgreSQL resources exist ...
 package             Install or remove system packages ...
 ```
 
+### catalog services
+
+Print a table of first-class service entries — curated deployments of base kinds
+that ship with deployment artifacts (docker-compose.yml, env templates, etc.):
+
+```
+$ loft-cli catalog services
+Name                Kind                Artifacts   Description
+n8n                 stack               2           n8n workflow automation ...
+openproject         stack               2           OpenProject project management ...
+```
+
+Services are distinct from base kinds: they reuse a base kind's schema (e.g.
+`stack`) but provide curated step templates, outputs, and deployment
+artifacts. Each service is a stack that bundles child resources (postgres_ensure,
+compose_project, http_check) into a single deployable unit. Additional services
+can be registered by addons.
+
 ### catalog show <kind>
 
-Print detailed field information, step templates, and outputs for a single kind:
+Print detailed field information, step templates, and outputs for a single kind
+or service:
 
 ```
 $ loft-cli catalog show bootstrap
+Name: bootstrap
 Kind: bootstrap
 Harden a fresh Debian/Ubuntu host: SSH hardening, firewall, admin user setup...
 
@@ -53,24 +73,31 @@ Outputs:
 ```
 
 Add `--code` (or `-c`) to see the shell command template that each step executes.
-Placeholder values like `<admin_user>` and `<ssh_port>` are substituted from spec
-values at plan-time:
+Placeholder tokens use Jinja-style `{{dotted.field.path}}` (e.g. `{{admin_user.name}}`,
+`{{ssh.port}}`) that map to the kind's own spec fields. Downstream consumers (the
+1ops website SpecEditor, docs renderers) interpolate real values against these
+tokens; the CLI itself prints them verbatim.
+
+Add `--artifacts` to include the contents of service artifacts in the output:
+
+```
+$ loft-cli catalog show n8n --artifacts
+```
 
 ```
 $ loft-cli catalog show bootstrap --code
 ...
 Steps:
   apt_update  Refresh apt package index
-    │ apt-get update -y
+    | apt-get update -y
 
-  create_admin_user  Create admin user and add to sudo/docker groups
-    │ addgroup <admin_user>
-    │ adduser --disabled-password --gecos '' --ingroup <admin_user> <admin_user>
-    │ usermod -aG sudo,docker <admin_user>
+  create_admin_user  Create admin user account
+    | adduser --disabled-password --gecos '' {{admin_user.name}}
 
   configure_ssh_port  Set custom SSH port in sshd_config
-    │ cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
-    │ sed -i 's/^#\?Port .*/Port <ssh_port>/' /etc/ssh/sshd_config
+    condition: {'not': {'field': 'ssh.port', 'equals': 22}}
+    | cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+    | sed -i 's/^#\?Port .*/Port {{ssh.port}}/' /etc/ssh/sshd_config
   ...
 ```
 
@@ -82,6 +109,23 @@ Unknown kind: 'unknown-kind'
 Run 'loft-cli catalog list' to see all available kinds.
 ```
 
+### catalog scaffold <name> <dir>
+
+Materialize a service's default resources and artifacts into a local directory,
+giving you a ready-to-customize starting point for a stack deployment:
+
+```
+$ loft-cli catalog scaffold n8n ./my-n8n/
+Scaffolded n8n into ./my-n8n/
+  docker-compose.yml
+  templates/n8n.env.j2
+  spec.yaml
+```
+
+The generated `spec.yaml` contains the service's `default_resources` pre-filled
+with placeholder values. Edit it to match your environment, then deploy with
+`loft-cli apply spec.yaml`.
+
 ### catalog export
 
 Serialize all catalog entries — including step templates with code blocks — to
@@ -92,6 +136,7 @@ $ loft-cli catalog export | python -m json.tool
 {
   "kinds": [
     {
+      "name": "bootstrap",
       "kind": "bootstrap",
       "description": "Harden a fresh Debian/Ubuntu host ...",
       "fields": [
@@ -107,7 +152,18 @@ $ loft-cli catalog export | python -m json.tool
       ],
       "outputs": [
         {"name": "ssh_alias", "description": "...", "example": "..."}
-      ]
+      ],
+      "artifacts": []
+    },
+    {
+      "name": "n8n",
+      "kind": "stack",
+      "description": "n8n workflow automation ...",
+      "artifacts": [
+        {"path": "docker-compose.yml", "description": "Docker Compose stack", "content": "..."},
+        {"path": "templates/n8n.env.j2", "description": "Environment template", "content": "..."}
+      ],
+      ...
     },
     ...
   ]
@@ -117,16 +173,17 @@ $ loft-cli catalog export | python -m json.tool
 ## Addon extension
 
 External addons can register their own catalog entries. Entries registered by
-addons appear after the built-in kinds in all three catalog commands:
+addons appear after the built-in kinds in all catalog commands:
 
 ```python
-# In loft_cli_pro/register.py:
+# In my_addon/register.py:
 from loft_cli_core.registry import register_catalog_entry, CatalogEntry, OutputTemplate
 
 def register():
-    register_catalog_entry("pro_deploy", CatalogEntry(
-        kind="pro_deploy",
-        description="Browser-triggered deployment via loft-cli-pro.",
+    register_catalog_entry("custom_deploy", CatalogEntry(
+        name="custom_deploy",
+        kind="custom_deploy",
+        description="Custom deployment via external addon.",
         outputs=[
             OutputTemplate(
                 name="deploy_url",
@@ -142,5 +199,5 @@ After installing the addon:
 $ loft-cli catalog list
 Kind            Description
 ...
-pro_deploy      Browser-triggered deployment via loft-cli-pro.
+custom_deploy   Custom deployment via external addon.
 ```

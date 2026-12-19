@@ -1,0 +1,75 @@
+Validation warnings:
+  ⚠ [WARNING] host.provider: Unknown provider ''; known providers: hetzner, 
+digitalocean, aws, gcp, azure, vultr, linode
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   wireguard-restricted-bootstrap  (bootstrap)                          │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  42  (28 remote, 8 local)                                             │
+│ Hash:   3a04134f01726e2a…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_root          Verify root SSH access to                
+                                       203.0.113.10:22                          
+ 1     detect_os                       Detect remote OS (assert Debian/Ubuntu)  
+ 2     apt_update                      Update apt package index                 
+ 3     install_base_packages           Install base packages: ufw wireguard     
+ 4     create_admin_user               Create admin user 'deploy' with sudo     
+ 5     configure_nopasswd_sudo         Grant deploy passwordless sudo           
+ 6     secure_sudoers_file             Secure /etc/sudoers.d/deploy (chmod 440) 
+ 7     install_authorized_keys         Install SSH authorized keys for deploy   
+ 8     enable_pubkey_auth              Enable PubkeyAuthentication in sshd and  
+                                       reload                                   
+ 9     verify_admin_login_before_por…  [GATE] Verify admin SSH login before     
+                                       port change: deploy@203.0.113.10:22      
+ 10    write_sshd_config_candidate     Configure SSH daemon: port=2222          
+                                       (root/password hardening deferred)       
+ 11    open_new_ssh_port_in_firewall   Open firewall for new SSH port 2222/tcp  
+ 12    validate_sshd_config            Validate sshd configuration (sshd -t)    
+ 13    reload_sshd                     Reload SSH daemon to apply config        
+ 14    verify_admin_login_on_new_port  [GATE] Verify admin SSH login:           
+                                       deploy@203.0.113.10:2222                 
+ 15    disable_root_login              Disable root SSH login (PermitRootLogin  
+                                       no)                                      
+ 16    disable_password_auth           Disable SSH password authentication      
+ 17    ufw_default_deny_incoming       Firewall: default deny incoming          
+ 18    ufw_default_allow_outgoing      Firewall: default allow outgoing         
+ 19    ufw_force_enable                Enable firewall (ufw --force enable)     
+ 20    reload_sshd_final               Reload SSH daemon to apply hardening     
+                                       changes                                  
+ 21    set_wireguard_dir_permissions   Secure /etc/wireguard directory (chmod   
+                                       700)                                     
+ 22    write_wireguard_config          Write WireGuard server config:           
+                                       /etc/wireguard/wg0.conf                  
+ 23    open_wireguard_port_in_firewa…  Open firewall for WireGuard UDP port     
+                                       51820                                    
+ 24    load_wireguard_module           Load WireGuard kernel module             
+ 25    enable_wireguard                Enable and start WireGuard: wg-quick@wg0 
+ 26    verify_wireguard                Verify WireGuard interface wg0 is up     
+ 27    postflight_ssh_reachable        Postflight check: ssh_reachable          
+ 28    postflight_wireguard_up         Postflight check: wireguard_up           
+ 29    ensure_goss_dir                 Ensure ~/.goss/ directory exists on      
+                                       remote                                   
+ 30    ship_goss_file                  Ship goss spec to                        
+                                       ~/.goss/wireguard-restricted-bootstrap.… 
+                                       on remote                                
+ 31    run_goss_validate               Run goss validate and display            
+                                       verification results                     
+ 32    allow_ssh_on_wireguard          Allow SSH port 2222 on WireGuard peer    
+                                       10.10.0.2                                
+ 33    verify_ssh_over_wireguard_tun…  Verify SSH through WireGuard tunnel      
+                                       (deploy@10.10.0.1:2222)                  
+ 34    delete_open_ssh_rule            Remove open-to-all SSH rule for port     
+                                       2222/tcp                                 
+ 35    backup_local_ssh_config         Backup local ~/.ssh/config               
+ 36    write_local_ssh_conf_d          Write local SSH conf.d entry:            
+                                       /home/bentstark/.ssh/conf.d/loft-cli/wg… 
+ 37    ensure_include_directive        Ensure Include directive in              
+                                       ~/.ssh/config                            
+ 38    save_local_wireguard_state      Save WireGuard state to                  
+                                       ~/.wg/loft-cli/wg-restricted-node-1/     
+ 39    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 40    upsert_server_inventory         Upsert server record in inventory:       
+                                       wg-restricted-node-1                     
+ 41    record_run_metadata             Record bootstrap run metadata in         
+                                       inventory                                

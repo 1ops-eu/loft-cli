@@ -1,0 +1,22 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   cleanup-timer  (systemd_timer)                                       │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  9  (5 remote, 3 local)                                               │
+│ Hash:   64e5bb425df3105a…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     write_service_loft-cli-cleanup  Write companion service file             
+                                       /etc/systemd/system/loft-cli-cleanup.se… 
+ 2     write_timer_loft-cli-cleanup    Write timer unit file                    
+                                       /etc/systemd/system/loft-cli-cleanup.ti… 
+ 3     systemd_daemon_reload           Reload systemd daemon                    
+ 4     enable_start_loft-cli-cleanup…  Enable and start loft-cli-cleanup.timer  
+ 5     verify_loft-cli-cleanup_timer…  Verify loft-cli-cleanup.timer is active  
+ 6     open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 7     update_systemd_timer_metadata   Update systemd_timer metadata in         
+                                       inventory for prod-node-1                
+ 8     record_systemd_timer_run        Record systemd_timer run metadata in     
+                                       inventory                                

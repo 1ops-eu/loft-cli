@@ -30,9 +30,13 @@ from loft_cli_core.registry.catalog import (
     FieldTemplate,
     GroupTemplate,
     OutputTemplate,
+    ResourceTemplate,
+    ServiceArtifact,
     StepTemplate,
     get_catalog_entry,
     list_catalog_entries,
+    list_catalog_kinds,
+    list_catalog_services,
     register_catalog_entry,
 )
 from loft_cli_core.registry.conditions import evaluate_condition
@@ -82,11 +86,15 @@ __all__ = [
     "register_catalog_entry",
     "get_catalog_entry",
     "list_catalog_entries",
+    "list_catalog_kinds",
+    "list_catalog_services",
     "CatalogEntry",
     "StepTemplate",
     "OutputTemplate",
     "FieldTemplate",
     "GroupTemplate",
+    "ServiceArtifact",
+    "ResourceTemplate",
     # Condition DSL
     "evaluate_condition",
     # Addon loader

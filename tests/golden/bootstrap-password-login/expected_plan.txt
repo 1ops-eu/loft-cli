@@ -1,0 +1,2 @@
+Error: Unresolved variable '${env:ROOT_PASSWORD}' in field 'login.password': 
+resolver 'env' returned no value for key 'ROOT_PASSWORD'

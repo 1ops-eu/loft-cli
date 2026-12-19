@@ -618,12 +618,60 @@ Next steps:
 | `loft-cli logs <host> <service>` | Stream container logs without SSH |
 | Compose rebuild detection | Detect image changes; `rebuild: true` to force rebuild |
 | `kind: package` | Declarative apt/apk package installation |
+| `kind: git_clone` | Declarative private/public git checkout with deploy-key auth, drift detection, and reconcile |
 
 **Acceptance criteria:**
 - A full stack deploy (compose up + post-deploy API calls + health checks) runs end-to-end via `loft-cli apply` with no manual SSH steps
 - File uploads respect declared `mode` and `owner`
 - `firewall.allow_ports` entries are applied and verified by goss
 - `kind: package` installs packages idempotently and is reflected in drift detection
+- `kind: git_clone` checks out a private repo at a pinned ref using a deploy key, detects drift on ref change, and reconciles cleanly
+
+### `kind: git_clone` -- Design Notes
+
+Across in-progress consumer specs (e.g. deploying `test-everything` onto a managed VM), every spec needs to put private code on the server. Without a dedicated kind, each spec hand-rolls "drop SSH key via `kind: file_template` + shell out to `git clone` in a `kind: systemd_unit`." That duplicates auth and idempotency logic across every consumer and gives `loft-cli doctor` no real signal on code drift. `kind: git_clone` collapses this into a single declarative resource.
+
+**Resource shape:**
+
+```yaml
+- kind: git_clone
+  url: git@github.com:<org>/<repo>.git    # SSH or HTTPS
+  ref: v0.4.2                             # tag, branch, or sha
+  dest: /opt/<repo>
+  auth:
+    ssh_key_path: /etc/loft/keys/github   # path on VM, populated by file_template
+    # OR for HTTPS:
+    # token_env: GITHUB_TOKEN
+  recurse_submodules: false                # default false
+  shallow: true                            # default true; --depth=1
+```
+
+**Behaviour:**
+
+- **Apply (first time):** `GIT_SSH_COMMAND="ssh -i {auth.ssh_key_path} -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes" git clone --depth=1 --branch <ref> <url> <dest>`. Drop `--depth=1` when `shallow: false`. Add `--recurse-submodules` when `recurse_submodules: true`.
+- **Apply (dest exists):** if `dest/.git` is the same `url`, run `git fetch origin <ref> && git checkout <ref>` (and `git submodule update --init --recursive` when submodules on). If `dest` exists but is not this repo, fail loudly -- never `rm -rf` user data.
+- **Drift detection (`loft-cli doctor`):** compare `git rev-parse HEAD` at `dest` to the resolved `ref`. Mismatch -> drifted.
+- **Reconcile:** same checkout logic as apply.
+- **Validate:** require `auth` for any `git@...` URL or any HTTPS URL where the repo cannot be anonymously cloned. Don't try to detect privacy at validate time; require explicit `auth` or explicit `auth: null` to opt out.
+
+**Failure modes worth handling deliberately:**
+
+- Missing key file -> fail at validate, not apply.
+- Auth failure (key lacks access) -> exit non-zero with `"deploy key for <url> lacks access -- verify it's added to the repo's deploy keys"` rather than git's raw stderr.
+- Network blip -> no auto-retry inside the kind. Let `loft-cli reconcile` be the retry mechanism.
+- `dest` is a non-repo directory with files -> fail loudly. No `--force`, no recursive delete.
+
+**Why not a more general `kind: artifact_fetch`:** considered. The general kind would handle git, tar, zip, raw files. For now, git is the only fetch path consumer specs need, and the deploy-key auth model differs enough from HTTP-bearer-token that one resource conflating both gets messier than two clean ones. Revisit when a non-git fetch shows up.
+
+**Verification:**
+
+- Clone a public repo by URL+ref -> succeeds, `HEAD == ref`.
+- Private repo with valid deploy key -> succeeds.
+- Private repo with wrong key -> fails with the curated error message.
+- `dest` exists, same repo, different ref -> checkout to new ref.
+- `dest` exists, different repo -> hard fail.
+- `loft-cli doctor` after manual `git checkout` of a different ref -> drifted.
+- `loft-cli reconcile` -> drift cleared.
 
 ---
 

@@ -59,7 +59,7 @@ loft_cli_core/
     resolvers.py       RESOLVER_REGISTRY — prefix -> value resolver function
     specs.py           SPEC_REGISTRY — kind -> Pydantic model class
     validators.py      VALIDATOR_REGISTRY — kind -> validator function
-    catalog.py         CATALOG_REGISTRY — kind -> CatalogEntry (with FieldTemplate, GroupTemplate, StepTemplate, OutputTemplate)
+    catalog.py         CATALOG_REGISTRY — name -> CatalogEntry (with FieldTemplate, GroupTemplate, StepTemplate, OutputTemplate, ServiceArtifact, ResourceTemplate)
     conditions.py      Condition DSL evaluator for step template conditions
   specs/
     __init__.py
@@ -98,9 +98,9 @@ The registry system is the core extension mechanism. Eight open registries map s
 | `STEP_HANDLER_REGISTRY` | `step.kind` | Handler function | Execute a step |
 | `HOOKS_REGISTRY` | `kind` | `KindHooks` dataclass | Lifecycle callbacks |
 | `RESOLVER_REGISTRY` | `prefix` | Resolver function | Resolve `${prefix:key}` tokens |
-| `CATALOG_REGISTRY` | `kind` | `CatalogEntry` | Self-documenting spec metadata |
+| `CATALOG_REGISTRY` | `name` | `CatalogEntry` | Self-documenting spec metadata |
 
-`CatalogEntry` contains `FieldTemplate` (field metadata extracted from Pydantic models), `GroupTemplate` (logical field groupings), `StepTemplate` (execution steps with group assignments), and `OutputTemplate` (declared outputs). The optional `max_per_server` field (`int | None`) declares instance limits per server: `1` for singletons like bootstrap and service, `None` (default) for unlimited.
+`CatalogEntry` contains `FieldTemplate` (field metadata extracted from Pydantic models), `GroupTemplate` (logical field groupings), `StepTemplate` (execution steps with group assignments, where `code_block` strings use Jinja-style `{{dotted.field.path}}` placeholders that map to the kind's own spec fields — never `<foo>` pseudo-tokens), `OutputTemplate` (declared outputs), `ServiceArtifact` (deployment files like docker-compose.yml and .env.j2 templates), and optionally `default_resources: list[ResourceTemplate]` defining the child resources for first-class service stacks. `FieldTemplate` includes an optional `required_when: dict | None` field that carries a condition DSL expression (e.g. `{"field": "postgres.create_role", "present": true}`); when set on a field with `required=True`, the field is only required when the condition is satisfied — this is auto-generated for required children of optional parent blocks during extraction. `ResourceTemplate` has fields: `name` (str), `kind` (str), `config` (dict), `depends_on` (list[str]), and `artifacts` (list[str]). The registry is keyed by `name` (not `kind`) because multiple entries can share the same `kind` — e.g. n8n and openproject both use `kind: "compose_project"` but have distinct `name` values. The optional `max_per_server` field (`int | None`) declares instance limits per server: `1` for singletons like bootstrap and service, `None` (default) for unlimited. `list_catalog_kinds()` returns base kinds (where `name == kind`), `list_catalog_services()` returns first-class services (where `name != kind`).
 
 ### Addon Loading
 

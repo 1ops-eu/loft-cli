@@ -1,0 +1,47 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   multi-container-deploy  (service)                                    │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  25  (17 remote, 3 local)                                             │
+│ Hash:   be233f4a79277022…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     detect_os                       Detect remote OS                         
+ 2     apt_update                      Update apt package index                 
+ 3     install_docker                  Install Docker                           
+ 4     enable_docker                   Enable Docker service                    
+ 5     docker_version_check            Verify Docker installation               
+ 6     pull_image_api                  Pull container image:                    
+                                       ghcr.io/acme/api:2.1.0                   
+ 7     stop_container_api              Stop existing container 'api' (if        
+                                       running)                                 
+ 8     remove_container_api            Remove existing container 'api' (if      
+                                       present)                                 
+ 9     run_container_api               Start container 'api' from               
+                                       ghcr.io/acme/api:2.1.0                   
+ 10    container_running_check_api     Verify container 'api' is running        
+ 11    http_health_check_api           HTTP health check:                       
+                                       http://localhost:3000/health             
+ 12    pull_image_worker               Pull container image:                    
+                                       ghcr.io/acme/worker:2.1.0                
+ 13    stop_container_worker           Stop existing container 'worker' (if     
+                                       running)                                 
+ 14    remove_container_worker         Remove existing container 'worker' (if   
+                                       present)                                 
+ 15    run_container_worker            Start container 'worker' from            
+                                       ghcr.io/acme/worker:2.1.0                
+ 16    container_running_check_worker  Verify container 'worker' is running     
+ 17    pull_image_redis                Pull container image: redis:7-alpine     
+ 18    stop_container_redis            Stop existing container 'redis' (if      
+                                       running)                                 
+ 19    remove_container_redis          Remove existing container 'redis' (if    
+                                       present)                                 
+ 20    run_container_redis             Start container 'redis' from             
+                                       redis:7-alpine                           
+ 21    container_running_check_redis   Verify container 'redis' is running      
+ 22    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 23    update_server_services_metada…  Update service metadata in inventory for 
+                                       prod-node-1                              
+ 24    record_service_run_metadata     Record service run metadata in inventory 

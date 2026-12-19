@@ -1,0 +1,40 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   webapp-with-post-deploy  (compose_project)                           │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  19  (14 remote, 3 local)                                             │
+│ Hash:   c137be0b74898e89…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     apt_update                      Update apt package index                 
+ 2     install_docker                  Install Docker                           
+ 3     enable_docker                   Enable Docker service                    
+ 4     docker_version_check            Verify Docker installation               
+ 5     mkdir_project_dir               Create project directory: /opt/webapp    
+ 6     upload_file_opt_webapp_robots…  Upload file: /opt/webapp/robots.txt      
+ 7     upload_compose_file             Upload compose file:                     
+                                       /opt/webapp/docker-compose.yml           
+ 8     compose_config_validate         Validate compose configuration for       
+                                       project 'webapp'                         
+ 9     compose_pull                    Pull images for project 'webapp'         
+ 10    compose_up                      Start compose project 'webapp'           
+                                       (detached)                               
+ 11    compose_health_check            Wait for containers healthy              
+                                       (timeout=120s)                           
+ 12    compose_http_ready              HTTP readiness check:                    
+                                       http://localhost:8080/ (expect 200,      
+                                       timeout=90s)                             
+ 13    post_deploy_1                   post_deploy_1 — shell: echo              
+                                       deploy-complete >>                       
+                                       /var/log/webapp-deploys.log              
+ 14    post_deploy_2                   post_deploy_2 — container_exec           
+                                       webapp-app-1: httpd -v                   
+ 15    post_deploy_3                   post_deploy_3 — http_request GET         
+                                       http://localhost:8080/                   
+ 16    open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 17    update_compose_project_metada…  Update compose_project metadata in       
+                                       inventory for prod-node-1                
+ 18    record_compose_project_run      Record compose_project run metadata in   
+                                       inventory                                

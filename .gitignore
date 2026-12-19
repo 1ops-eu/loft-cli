@@ -212,6 +212,10 @@ __marimo__/
 .roadmap_internal/*
 .roadmap_internal/
 
+# AI task files (local development workflow)
+_tasks/
+_taskctl/
+
 # Claude guide (local development)
 CLAUDE.md
 

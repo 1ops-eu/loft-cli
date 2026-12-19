@@ -1,0 +1,22 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   myapp-service  (systemd_unit)                                        │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  10  (6 remote, 3 local)                                              │
+│ Hash:   38104a5dc094d768…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     write_unit_myapp                Write systemd unit file                  
+                                       /etc/systemd/system/myapp.service        
+ 2     systemd_daemon_reload           Reload systemd daemon                    
+ 3     enable_myapp                    Enable myapp.service                     
+ 4     restart_myapp                   Restart myapp.service                    
+ 5     verify_myapp_active             Verify myapp.service is active           
+ 6     write_logrotate_myapp           Write logrotate config for myapp         
+ 7     open_or_init_local_inventory    Open or initialize local inventory       
+                                       database                                 
+ 8     update_systemd_unit_metadata    Update systemd_unit metadata in          
+                                       inventory for prod-node-1                
+ 9     record_systemd_unit_run         Record systemd_unit run metadata in      
+                                       inventory                                

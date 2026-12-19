@@ -161,8 +161,10 @@ Mode selection: `--mode auto` (default) tries agent first, falls back to client.
 | `inventory list` | List all servers in local inventory |
 | `inventory show <id>` | Show server details |
 | `rotate-secret <spec>` | Rotate a secret (password_env) and re-apply |
-| `catalog list` | List all registered spec kinds with descriptions |
-| `catalog show <kind>` | Show fields, steps, and outputs for a kind (`-c` for code blocks) |
+| `catalog list` | List all registered base spec kinds with descriptions |
+| `catalog services` | List first-class service entries (curated deployments with artifacts) |
+| `catalog show <name>` | Show fields, steps, and outputs for a kind or service (`-c` for code blocks, `--artifacts` to include artifact contents) |
+| `catalog scaffold <name> <dir>` | Materialize a service's default resources and artifacts into a local directory |
 | `catalog export` | Serialize all catalog entries to JSON (stdout) |
 
 ---
@@ -242,9 +244,11 @@ sudo visudo -f /etc/sudoers.d/wireguard-loft-cli
 
 ## Built-in Addon Registration
 
-`_builtins.py` registers all built-in spec kinds (bootstrap, service, file_template, compose_project, stack, http_check, systemd_unit, systemd_timer, backup_job, postgres_ensure, package) via the `loft_cli.addons` entry_points group. This happens automatically when the package is imported — no explicit registration calls needed from user code.
+`_builtins.py` registers all built-in spec kinds (bootstrap, service, file_template, compose_project, stack, http_check, systemd_unit, systemd_timer, backup_job, postgres_ensure, package) via the `loft_cli.addons` entry_points group. It also registers first-class service entries (n8n, openproject) that use `kind: "stack"` with unique `name` fields and ship with curated deployment artifacts from the `catalog/` directory. Each service is a stack that bundles child resources (postgres_ensure, compose_project, http_check) into a single deployable unit. Additional services (e.g. Temporal) can be registered by external addons. This happens automatically when the package is imported — no explicit registration calls needed from user code.
 
 Each catalog entry includes `FieldTemplate` objects (extracted from Pydantic models via `_extract_fields_from_model()`), `GroupTemplate` definitions (logical field groupings like "Meta", "Host", "Login", plus kind-specific groups), and `StepTemplate` objects with `group` assignments linking steps to their field groups. The field extractor recursively walks Pydantic models, expanding nested blocks with dot-notation names and extracting `json_schema_extra` metadata (placeholder, options). Singleton kinds (bootstrap, service) set `max_per_server=1` on their `CatalogEntry`; all other kinds default to `None` (unlimited).
+
+First-class service entries attach `ServiceArtifact` objects loaded by `_load_catalog_artifacts()`, which walks `catalog/<service>/` and reads file contents at registration time. These artifacts (docker-compose.yml, .env.j2 templates, config files) flow through `loft catalog export` into the schema JSON and power the stack service picker UI in the website frontend. For `compose_project` resources that reference `.j2` templates, `_enrich_resource_templates_with_variables()` automatically parses the Jinja2 templates to extract variable names and defaults (from `{{ VAR | default('value') }}` patterns) and populates `project.variables` in the resource config. This ensures the exported schema always reflects the actual template variables without manual duplication.
 
 Catalog step templates use `{{field.path}}` placeholders in `code_block` values for field interpolation by downstream consumers (e.g. the website frontend). Step conditions use the compact condition DSL format (`{"field": "path", "equals": value}` / `{"field": "path", "present": true}`) with support for compound operators (`all`, `any`, `not`).
 

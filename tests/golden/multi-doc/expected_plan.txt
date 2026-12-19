@@ -1,0 +1,85 @@
+Validation warnings:
+  ⚠ [WARNING] host.provider: Unknown provider ''; known providers: hetzner, 
+digitalocean, aws, gcp, azure, vultr, linode
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   multi-doc-bootstrap  (bootstrap)                                     │
+│ Target: 203.0.113.50                                                         │
+│ Steps:  32  (21 remote, 6 local)                                             │
+│ Hash:   3e85377914511710…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_root          Verify root SSH access to                
+                                       203.0.113.50:22                          
+ 1     detect_os                       Detect remote OS (assert Debian/Ubuntu)  
+ 2     apt_update                      Update apt package index                 
+ 3     install_base_packages           Install base packages: ufw               
+ 4     create_admin_user               Create admin user 'deploy' with sudo     
+ 5     configure_nopasswd_sudo         Grant deploy passwordless sudo           
+ 6     secure_sudoers_file             Secure /etc/sudoers.d/deploy (chmod 440) 
+ 7     install_authorized_keys         Install SSH authorized keys for deploy   
+ 8     enable_pubkey_auth              Enable PubkeyAuthentication in sshd and  
+                                       reload                                   
+ 9     verify_admin_login_before_por…  [GATE] Verify admin SSH login before     
+                                       port change: deploy@203.0.113.50:22      
+ 10    write_sshd_config_candidate     Configure SSH daemon: port=2222          
+                                       (root/password hardening deferred)       
+ 11    open_new_ssh_port_in_firewall   Open firewall for new SSH port 2222/tcp  
+ 12    validate_sshd_config            Validate sshd configuration (sshd -t)    
+ 13    reload_sshd                     Reload SSH daemon to apply config        
+ 14    verify_admin_login_on_new_port  [GATE] Verify admin SSH login:           
+                                       deploy@203.0.113.50:2222                 
+ 15    disable_root_login              Disable root SSH login (PermitRootLogin  
+                                       no)                                      
+ 16    disable_password_auth           Disable SSH password authentication      
+ 17    ufw_default_deny_incoming       Firewall: default deny incoming          
+ 18    ufw_default_allow_outgoing      Firewall: default allow outgoing         
+ 19    ufw_force_enable                Enable firewall (ufw --force enable)     
+ 20    reload_sshd_final               Reload SSH daemon to apply hardening     
+                                       changes                                  
+ 21    postflight_ssh_reachable        Postflight check: ssh_reachable          
+ 22    postflight_port_open            Postflight check: port_open              
+ 23    ensure_goss_dir                 Ensure ~/.goss/ directory exists on      
+                                       remote                                   
+ 24    ship_goss_file                  Ship goss spec to                        
+                                       ~/.goss/multi-doc-bootstrap.yaml on      
+                                       remote                                   
+ 25    run_goss_validate               Run goss validate and display            
+                                       verification results                     
+ 26    backup_local_ssh_config         Backup local ~/.ssh/config               
+ 27    write_local_ssh_conf_d          Write local SSH conf.d entry:            
+                                       /home/bentstark/.ssh/conf.d/loft-cli/mu… 
+ 28    ensure_include_directive        Ensure Include directive in              
+                                       ~/.ssh/config                            
+ 29    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 30    upsert_server_inventory         Upsert server record in inventory:       
+                                       multi-node                               
+ 31    record_run_metadata             Record bootstrap run metadata in         
+                                       inventory                                
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   multi-doc-postgres  (service)                                        │
+│ Target: 203.0.113.50                                                         │
+│ Steps:  16  (12 remote, 3 local)                                             │
+│ Hash:   41e468b8554eb81b…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.50:2222                        
+ 1     detect_os                       Detect remote OS                         
+ 2     apt_update                      Update apt package index                 
+ 3     install_pgdg_prerequisites      Install PGDG repository prerequisites    
+ 4     add_pgdg_signing_key            Import PostgreSQL PGDG apt signing key   
+ 5     add_pgdg_source_list            Add PGDG apt repository source list      
+ 6     apt_update_pgdg                 Update apt package index (with PGDG      
+                                       repo)                                    
+ 7     install_postgres                Install PostgreSQL 16                    
+ 8     configure_postgres_listen       Configure PostgreSQL listen_addresses    
+ 9     enable_postgres                 Enable and start PostgreSQL service      
+ 10    create_db_role                  Create PostgreSQL role: appuser          
+ 11    create_database                 Create PostgreSQL database: appdb        
+ 12    postgres_ready_check            Verify PostgreSQL is ready               
+ 13    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 14    update_server_services_metada…  Update service metadata in inventory for 
+                                       multi-node                               
+ 15    record_service_run_metadata     Record service run metadata in inventory 

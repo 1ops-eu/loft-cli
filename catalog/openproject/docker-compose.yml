@@ -1,0 +1,36 @@
+# OpenProject — Docker Compose stack
+#
+# Deploys OpenProject (project management) with PostgreSQL backend.
+#
+# PostgreSQL is expected as an external dependency — provision it
+# via `kind: service` (postgres block) or `kind: postgres_ensure`.
+#
+# Jinja2 variables:
+#   OPENPROJECT_DB_HOST, OPENPROJECT_DB_PORT, OPENPROJECT_DB_USER,
+#   OPENPROJECT_DB_PASSWORD, OPENPROJECT_DB_NAME, OPENPROJECT_VERSION,
+#   OPENPROJECT_SECRET_KEY_BASE, OPENPROJECT_HOST
+
+services:
+  openproject:
+    image: openproject/openproject:{{ OPENPROJECT_VERSION | default('15') }}
+    container_name: openproject
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      - OPENPROJECT_HTTPS=false
+      - OPENPROJECT_HOST__NAME={{ OPENPROJECT_HOST | default('localhost:8080') }}
+      - OPENPROJECT_SECRET_KEY_BASE={{ OPENPROJECT_SECRET_KEY_BASE }}
+      - DATABASE_URL=postgres://{{ OPENPROJECT_DB_USER | default('openproject') }}:{{ OPENPROJECT_DB_PASSWORD }}@{{ OPENPROJECT_DB_HOST | default('host.docker.internal') }}:{{ OPENPROJECT_DB_PORT | default('5432') }}/{{ OPENPROJECT_DB_NAME | default('openproject') }}
+      - RAILS_CACHE_STORE=file_store
+    volumes:
+      - openproject_data:/var/openproject/assets
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:80/health_checks/default || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+volumes:
+  openproject_data:

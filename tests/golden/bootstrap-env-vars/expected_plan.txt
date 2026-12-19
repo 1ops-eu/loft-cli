@@ -1,0 +1,2 @@
+Error: Unresolved variable '${env:SERVER_IP}' in field 'host.address': resolver 
+'env' returned no value for key 'SERVER_IP'

@@ -1,0 +1,14 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   blog-stack  (stack)                                                  │
+│ Target: 10.0.0.1                                                             │
+│ Steps:  4  (2 remote, 1 local)                                               │
+│ Hash:   47c6b3221d32851c…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     stack_nginx-config_validation…  Failed to validate resource              
+                                       'nginx-config' config as file_template   
+ 1     stack_blog-app_validation_err…  Failed to validate resource 'blog-app'   
+                                       config as compose_project                
+ 2     stack_postflight_http_reachab…  Stack postflight check: http_reachable   
+ 3     stack_open_or_init_local_inve…  Open or initialize local inventory       
+                                       database                                 

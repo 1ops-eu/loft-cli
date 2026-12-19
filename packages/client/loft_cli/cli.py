@@ -1667,9 +1667,9 @@ if __name__ == "__main__":
 @catalog_app.command("list")
 def catalog_list() -> None:
     """List all registered spec kinds with their descriptions."""
-    from loft_cli_core.registry.catalog import list_catalog_entries
+    from loft_cli_core.registry.catalog import list_catalog_kinds
 
-    entries = list_catalog_entries()
+    entries = list_catalog_kinds()
     if not entries:
         console.print("[dim]No catalog entries registered.[/dim]")
         return
@@ -1684,14 +1684,50 @@ def catalog_list() -> None:
     console.print(table)
 
 
+@catalog_app.command("services")
+def catalog_services() -> None:
+    """List first-class service entries (curated deployments of base kinds)."""
+    from loft_cli_core.registry.catalog import list_catalog_services
+
+    entries = list_catalog_services()
+    if not entries:
+        console.print("[dim]No first-class services registered.[/dim]")
+        console.print(
+            "[dim]Services can be registered by addons " "via register_catalog_entry().[/dim]"
+        )
+        return
+
+    table = Table(show_header=True, header_style="bold", box=None, padding=(0, 1))
+    table.add_column("Name", min_width=18)
+    table.add_column("Kind", min_width=18)
+    table.add_column("Artifacts", min_width=10)
+    table.add_column("Description")
+
+    for entry in entries:
+        table.add_row(
+            entry.name,
+            entry.kind,
+            str(len(entry.artifacts)),
+            entry.description,
+        )
+
+    console.print(table)
+
+
 @catalog_app.command("show")
 def catalog_show(
-    kind: str = typer.Argument(..., help="Spec kind to show details for (e.g. 'bootstrap')"),
+    kind: str = typer.Argument(..., help="Catalog entry name (e.g. 'bootstrap', 'n8n')"),
     show_code: bool = typer.Option(
         False,
         "--code",
         "-c",
         help="Also show the shell command template for each step",
+    ),
+    show_artifacts: bool = typer.Option(
+        False,
+        "--artifacts",
+        "-a",
+        help="Also show deployment artifact file contents",
     ),
 ) -> None:
     """Show detailed field information for a single spec kind."""
@@ -1703,7 +1739,8 @@ def catalog_show(
         console.print("[dim]Run 'loft-cli catalog list' to see all available kinds.[/dim]")
         raise typer.Exit(1)
 
-    console.print(f"\n[bold]Kind:[/bold] {entry.kind}")
+    console.print(f"\n[bold]Name:[/bold] {entry.name}")
+    console.print(f"[bold]Kind:[/bold] {entry.kind}")
     console.print(entry.description)
     if entry.max_per_server is not None:
         console.print(f"[dim]Max per server: {entry.max_per_server}[/dim]")
@@ -1740,6 +1777,112 @@ def catalog_show(
             if output.example:
                 console.print(f"    [dim]Example: {output.example}[/dim]")
 
+    if entry.default_resources:
+        console.print("\n[bold]Default Resources:[/bold]")
+        for res in entry.default_resources:
+            deps = (
+                f" [dim](depends_on: {', '.join(res.depends_on)})[/dim]" if res.depends_on else ""
+            )
+            console.print(f"  [cyan]{res.name}[/cyan]  [yellow]{res.kind}[/yellow]{deps}")
+            for key, val in res.config.items():
+                console.print(f"    {key}: {val}")
+
+    if show_artifacts and entry.artifacts:
+        console.print("\n[bold]Artifacts:[/bold]")
+        for artifact in entry.artifacts:
+            console.print(f"\n  [bold cyan]{artifact.path}[/bold cyan]  {artifact.description}")
+            if artifact.content:
+                console.print("  [dim]─── content ───[/dim]")
+                for line in artifact.content.splitlines():
+                    console.print(f"  [dim]│[/dim] {line}")
+                console.print("  [dim]──────────────[/dim]")
+            else:
+                console.print(
+                    "  [dim](content not loaded — use 'catalog export' for full content)[/dim]"
+                )
+    elif entry.artifacts and not show_artifacts:
+        console.print(
+            f"\n[dim]{len(entry.artifacts)} artifact(s) available — pass --artifacts to display[/dim]"
+        )
+
+
+@catalog_app.command("scaffold")
+def catalog_scaffold(
+    name: str = typer.Argument(..., help="Service name (e.g. 'n8n', 'openproject')"),
+    directory: Path = typer.Argument(..., help="Target directory to scaffold into"),
+) -> None:
+    """Scaffold a first-class service into a local directory with spec.yaml and artifacts."""
+    from loft_cli_core.registry.catalog import get_catalog_entry
+
+    entry = get_catalog_entry(name)
+    if entry is None:
+        console.print(f"[bold red]Unknown service:[/bold red] '{name}'")
+        console.print("[dim]Run 'loft-cli catalog services' to see available services.[/dim]")
+        raise typer.Exit(1)
+
+    if entry.name == entry.kind:
+        console.print(f"[bold red]'{name}' is a base kind, not a first-class service.[/bold red]")
+        console.print("[dim]Run 'loft-cli catalog services' to see available services.[/dim]")
+        raise typer.Exit(1)
+
+    if not entry.default_resources:
+        console.print(f"[bold red]'{name}' has no default resources to scaffold.[/bold red]")
+        raise typer.Exit(1)
+
+    # Create directory
+    directory.mkdir(parents=True, exist_ok=True)
+
+    # Write artifacts
+    for artifact in entry.artifacts:
+        artifact_path = directory / artifact.path
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact_path.write_text(artifact.content, encoding="utf-8")
+        console.print(f"  [green]✓[/green] {artifact.path}")
+
+    # Generate spec.yaml from default_resources
+    lines: list[str] = [
+        f"# {entry.description}",
+        f"# Scaffolded by: loft-cli catalog scaffold {name}",
+        "",
+        "kind: stack",
+        "meta:",
+        f"  name: {name}",
+        "host:",
+        "  address: <your-server-ip>",
+        "login:",
+        "  user: <your-admin-user>",
+        "resources:",
+    ]
+    for res in entry.default_resources:
+        lines.append(f"  - name: {res.name}")
+        lines.append(f"    kind: {res.kind}")
+        if res.depends_on:
+            lines.append("    depends_on:")
+            for dep in res.depends_on:
+                lines.append(f"      - {dep}")
+        if res.config:
+            lines.append("    config:")
+            for key, val in res.config.items():
+                if isinstance(val, list):
+                    lines.append(f"      {key}:")
+                    for item in val:
+                        if isinstance(item, dict):
+                            # Inline dict items like {src: ..., dest: ...}
+                            parts = ", ".join(f"{k}: {v}" for k, v in item.items())
+                            lines.append(f"        - {{{parts}}}")
+                        else:
+                            lines.append(f"        - {item}")
+                else:
+                    lines.append(f"      {key}: {val}")
+
+    spec_path = directory / "spec.yaml"
+    spec_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    console.print("  [green]✓[/green] spec.yaml")
+
+    console.print(f"\n[bold green]Scaffolded '{name}' into {directory}/[/bold green]")
+    console.print("[dim]Edit spec.yaml to set host.address and login.user, then run:[/dim]")
+    console.print(f"  [cyan]loft-cli apply {directory / 'spec.yaml'}[/cyan]")
+
 
 @catalog_app.command("export")
 def catalog_export() -> None:
@@ -1753,6 +1896,7 @@ def catalog_export() -> None:
     data = {
         "kinds": [
             {
+                "name": entry.name,
                 "kind": entry.kind,
                 "description": entry.description,
                 "max_per_server": entry.max_per_server,
@@ -1776,6 +1920,15 @@ def catalog_export() -> None:
                     }
                     for o in entry.outputs
                 ],
+                "artifacts": [
+                    {
+                        "path": a.path,
+                        "description": a.description,
+                        "content": a.content,
+                    }
+                    for a in entry.artifacts
+                ],
+                "default_resources": [r.model_dump() for r in entry.default_resources],
             }
             for entry in entries
         ]

@@ -1,4 +1,4 @@
-.PHONY: help venv install dev test test-cov test-local test-all lint fmt \
+.PHONY: help venv install dev test test-cov test-local test-all golden golden-update lint fmt \
         validate-example plan-example docs-example smoke \
         docs-serve docs-build changelog \
         build-binary build-agent-binary build-docker test-goss clean
@@ -26,6 +26,8 @@ help:
 	@echo "    make test-cov        Run unit/integration tests with coverage report"
 	@echo "    make test-local      Run tests requiring sqlcipher3 locally"
 	@echo "    make test-all        Run all tests"
+	@echo "    make golden          Run golden dry-run tests"
+	@echo "    make golden-update   Re-capture golden plan outputs from examples"
 	@echo ""
 	@echo "  Code quality"
 	@echo "    make lint            Run ruff + black --check"
@@ -92,6 +94,12 @@ test-local:
 
 test-all:
 	pytest tests/ -v
+
+golden:          ## Run golden dry-run tests
+	pytest tests/test_golden_plans.py -v
+
+golden-update:   ## Re-capture golden plan outputs from examples
+	bash _taskctl/capture_golden.sh
 
 # ── Code quality ───────────────────────────────────────────────────────────────
 

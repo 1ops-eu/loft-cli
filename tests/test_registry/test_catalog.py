@@ -33,7 +33,7 @@ def _isolated_registry(monkeypatch):
 
 class TestModels:
     def test_catalog_entry_minimal(self):
-        entry = CatalogEntry(kind="my_kind", description="Does something.")
+        entry = CatalogEntry(name="my_kind", kind="my_kind", description="Does something.")
         assert entry.kind == "my_kind"
         assert entry.description == "Does something."
         assert entry.fields == []
@@ -42,11 +42,13 @@ class TestModels:
         assert entry.max_per_server is None
 
     def test_catalog_entry_max_per_server(self):
-        entry = CatalogEntry(kind="singleton", description="Once only.", max_per_server=1)
+        entry = CatalogEntry(
+            name="singleton", kind="singleton", description="Once only.", max_per_server=1
+        )
         assert entry.max_per_server == 1
 
     def test_catalog_entry_max_per_server_none_means_unlimited(self):
-        entry = CatalogEntry(kind="multi", description="Many.")
+        entry = CatalogEntry(name="multi", kind="multi", description="Many.")
         assert entry.max_per_server is None
 
     def test_output_template(self):
@@ -75,7 +77,7 @@ class TestModels:
 
     def test_catalog_entry_extra_forbid(self):
         with pytest.raises(ValidationError):
-            CatalogEntry(kind="foo", description="bar", unexpected_field="oops")
+            CatalogEntry(name="foo", kind="foo", description="bar", unexpected_field="oops")
 
     def test_output_template_extra_forbid(self):
         with pytest.raises(ValidationError):
@@ -94,7 +96,7 @@ class TestModels:
 class TestRegisterAndGet:
     def test_register_and_retrieve(self, monkeypatch):
         _isolated_registry(monkeypatch)
-        entry = CatalogEntry(kind="bootstrap", description="Harden a host.")
+        entry = CatalogEntry(name="bootstrap", kind="bootstrap", description="Harden a host.")
         register_catalog_entry("bootstrap", entry)
         result = get_catalog_entry("bootstrap")
         assert result is entry
@@ -105,16 +107,16 @@ class TestRegisterAndGet:
 
     def test_overwrite_existing_entry(self, monkeypatch):
         _isolated_registry(monkeypatch)
-        e1 = CatalogEntry(kind="my_kind", description="First version.")
-        e2 = CatalogEntry(kind="my_kind", description="Second version.")
+        e1 = CatalogEntry(name="my_kind", kind="my_kind", description="First version.")
+        e2 = CatalogEntry(name="my_kind", kind="my_kind", description="Second version.")
         register_catalog_entry("my_kind", e1)
         register_catalog_entry("my_kind", e2)
         assert get_catalog_entry("my_kind") is e2
 
     def test_multiple_kinds_independent(self, monkeypatch):
         _isolated_registry(monkeypatch)
-        e1 = CatalogEntry(kind="a", description="A.")
-        e2 = CatalogEntry(kind="b", description="B.")
+        e1 = CatalogEntry(name="a", kind="a", description="A.")
+        e2 = CatalogEntry(name="b", kind="b", description="B.")
         register_catalog_entry("a", e1)
         register_catalog_entry("b", e2)
         assert get_catalog_entry("a") is e1
@@ -133,7 +135,7 @@ class TestListCatalogEntries:
 
     def test_single_entry(self, monkeypatch):
         _isolated_registry(monkeypatch)
-        entry = CatalogEntry(kind="bootstrap", description="Harden.")
+        entry = CatalogEntry(name="bootstrap", kind="bootstrap", description="Harden.")
         register_catalog_entry("bootstrap", entry)
         result = list_catalog_entries()
         assert len(result) == 1
@@ -141,9 +143,9 @@ class TestListCatalogEntries:
 
     def test_multiple_entries_in_registration_order(self, monkeypatch):
         _isolated_registry(monkeypatch)
-        e1 = CatalogEntry(kind="first", description="First.")
-        e2 = CatalogEntry(kind="second", description="Second.")
-        e3 = CatalogEntry(kind="third", description="Third.")
+        e1 = CatalogEntry(name="first", kind="first", description="First.")
+        e2 = CatalogEntry(name="second", kind="second", description="Second.")
+        e3 = CatalogEntry(name="third", kind="third", description="Third.")
         register_catalog_entry("first", e1)
         register_catalog_entry("second", e2)
         register_catalog_entry("third", e3)
@@ -165,6 +167,7 @@ class TestCatalogEntryWithOutputs:
     def test_entry_with_outputs(self, monkeypatch):
         _isolated_registry(monkeypatch)
         entry = CatalogEntry(
+            name="postgres_ensure",
             kind="postgres_ensure",
             description="Ensure PostgreSQL resources.",
             outputs=[
@@ -184,6 +187,7 @@ class TestCatalogEntryWithOutputs:
     def test_entry_with_step_templates(self, monkeypatch):
         _isolated_registry(monkeypatch)
         entry = CatalogEntry(
+            name="bootstrap",
             kind="bootstrap",
             description="Bootstrap.",
             step_templates=[
@@ -211,13 +215,14 @@ class TestAddonRegistration:
         _isolated_registry(monkeypatch)
 
         # Register a built-in first
-        builtin = CatalogEntry(kind="bootstrap", description="Built-in kind.")
+        builtin = CatalogEntry(name="bootstrap", kind="bootstrap", description="Built-in kind.")
         register_catalog_entry("bootstrap", builtin)
 
         # Then an addon registers its own entry
         addon_entry = CatalogEntry(
-            kind="pro_deploy",
-            description="Browser-triggered deployment via loft-cli-pro.",
+            name="custom_deploy",
+            kind="custom_deploy",
+            description="Custom deployment via external addon.",
             outputs=[
                 OutputTemplate(
                     name="deploy_url",
@@ -226,20 +231,22 @@ class TestAddonRegistration:
                 )
             ],
         )
-        register_catalog_entry("pro_deploy", addon_entry)
+        register_catalog_entry("custom_deploy", addon_entry)
 
         result = list_catalog_entries()
         kinds = [e.kind for e in result]
         assert "bootstrap" in kinds
-        assert "pro_deploy" in kinds
+        assert "custom_deploy" in kinds
         # Built-in should appear before addon (registration order)
-        assert kinds.index("bootstrap") < kinds.index("pro_deploy")
+        assert kinds.index("bootstrap") < kinds.index("custom_deploy")
 
     def test_addon_entry_accessible_via_get(self, monkeypatch):
         _isolated_registry(monkeypatch)
-        addon_entry = CatalogEntry(kind="pro_deploy", description="Addon kind.")
-        register_catalog_entry("pro_deploy", addon_entry)
-        assert get_catalog_entry("pro_deploy") is addon_entry
+        addon_entry = CatalogEntry(
+            name="custom_deploy", kind="custom_deploy", description="Addon kind."
+        )
+        register_catalog_entry("custom_deploy", addon_entry)
+        assert get_catalog_entry("custom_deploy") is addon_entry
 
 
 # ------------------------------------------------------------------ #
@@ -394,6 +401,7 @@ class TestStepTemplateGroup:
 class TestCatalogEntryWithFieldsAndGroups:
     def test_entry_with_fields(self):
         entry = CatalogEntry(
+            name="test",
             kind="test",
             description="Test.",
             fields=[
@@ -407,6 +415,7 @@ class TestCatalogEntryWithFieldsAndGroups:
 
     def test_entry_with_groups(self):
         entry = CatalogEntry(
+            name="test",
             kind="test",
             description="Test.",
             groups=[
@@ -523,6 +532,27 @@ class TestBuiltinCatalogStructure:
     def test_service_is_singleton(self):
         entry = get_catalog_entry("service")
         assert entry.max_per_server == 1
+
+    def test_no_angle_bracket_pseudo_tokens_in_code_blocks(self):
+        """Contract: code_block placeholders use `{{field.path}}`, not `<foo>` pseudo-tokens.
+
+        Consumers of the catalog (e.g. the website) substitute `{{field.path}}` tokens
+        against spec data at render time. Angle-bracket pseudo-tokens like `<owner>` look
+        like placeholders but cannot be interpolated, so they show up verbatim in the UI.
+        """
+        import re
+
+        pseudo_token = re.compile(r"<[a-z_][a-z0-9_.]*>")
+        offenders: list[str] = []
+        for entry in list_catalog_entries():
+            for step in entry.step_templates:
+                if step.code_block and pseudo_token.search(step.code_block):
+                    matches = pseudo_token.findall(step.code_block)
+                    offenders.append(f"{entry.kind}.{step.id}: {matches}")
+        assert not offenders, (
+            "Found angle-bracket pseudo-tokens in code_block (use {{field.path}} instead):\n"
+            + "\n".join(offenders)
+        )
 
     def test_multi_instance_kinds_have_no_limit(self):
         multi_kinds = [

@@ -1,0 +1,2 @@
+Error: Unresolved variable '${host_name}' in field 'host.name': resolver 'env' 
+returned no value for key 'host_name'

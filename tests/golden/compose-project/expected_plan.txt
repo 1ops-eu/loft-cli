@@ -1,0 +1,3 @@
+Error: Unknown spec kind 'None' in document 1. Supported: bootstrap, service, 
+file_template, compose_project, stack, http_check, backup_job, systemd_unit, 
+systemd_timer, postgres_ensure, package, blueprint

@@ -1,0 +1,50 @@
+╭─────────────────────────────── loft-cli plan ────────────────────────────────╮
+│ Spec:   full-stack-production  (service)                                     │
+│ Target: 203.0.113.10                                                         │
+│ Steps:  33  (25 remote, 3 local)                                             │
+│ Hash:   2600496210692ee7…                                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ #     ID                              Description                              
+ 0     preflight_connect_admin         Verify admin SSH access to               
+                                       203.0.113.10:2222                        
+ 1     detect_os                       Detect remote OS                         
+ 2     apt_update                      Update apt package index                 
+ 3     install_pgdg_prerequisites      Install PGDG repository prerequisites    
+ 4     add_pgdg_signing_key            Import PostgreSQL PGDG apt signing key   
+ 5     add_pgdg_source_list            Add PGDG apt repository source list      
+ 6     apt_update_pgdg                 Update apt package index (with PGDG      
+                                       repo)                                    
+ 7     install_postgres                Install PostgreSQL 16                    
+ 8     configure_postgres_listen       Configure PostgreSQL listen_addresses    
+ 9     enable_postgres                 Enable and start PostgreSQL service      
+ 10    create_db_role                  Create PostgreSQL role: appuser          
+ 11    create_database                 Create PostgreSQL database: appdb        
+ 12    postgres_ready_check            Verify PostgreSQL is ready               
+ 13    install_nginx                   Install nginx                            
+ 14    enable_nginx                    Enable and start nginx service           
+ 15    remove_nginx_default_site       Remove default nginx site                
+ 16    write_nginx_site_app_example_…  Write nginx site config for              
+                                       app.example.com                          
+ 17    enable_nginx_site_app_example…  Enable nginx site: app.example.com       
+ 18    validate_nginx_config           Validate nginx configuration             
+ 19    reload_nginx                    Reload nginx to apply configuration      
+ 20    nginx_config_check              Verify nginx configuration is valid      
+ 21    install_docker                  Install Docker                           
+ 22    enable_docker                   Enable Docker service                    
+ 23    docker_version_check            Verify Docker installation               
+ 24    pull_image_webapp               Pull container image:                    
+                                       ghcr.io/acme/webapp:latest               
+ 25    stop_container_webapp           Stop existing container 'webapp' (if     
+                                       running)                                 
+ 26    remove_container_webapp         Remove existing container 'webapp' (if   
+                                       present)                                 
+ 27    run_container_webapp            Start container 'webapp' from            
+                                       ghcr.io/acme/webapp:latest               
+ 28    container_running_check_webapp  Verify container 'webapp' is running     
+ 29    http_health_check_webapp        HTTP health check:                       
+                                       http://localhost:8080/health             
+ 30    open_or_init_local_inventory    Open or initialize local SQLCipher       
+                                       inventory database                       
+ 31    update_server_services_metada…  Update service metadata in inventory for 
+                                       prod-node-1                              
+ 32    record_service_run_metadata     Record service run metadata in inventory 

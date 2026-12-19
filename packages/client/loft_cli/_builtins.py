@@ -287,7 +287,9 @@ def _register_hooks() -> None:
     )
 
 
-def _extract_fields_from_model(model_class: type, prefix: str = "") -> list:
+def _extract_fields_from_model(
+    model_class: type, prefix: str = "", parent_required_when: dict | None = None
+) -> list:
     """Recursively extract field metadata from a Pydantic v2 model class.
 
     Returns a flat list of ``FieldTemplate`` objects.  Nested Pydantic block
@@ -368,6 +370,7 @@ def _extract_fields_from_model(model_class: type, prefix: str = "") -> list:
                     name=full_name,
                     type=getattr(inner_type, "__name__", str(inner_type)),
                     required=required,
+                    required_when=parent_required_when,
                     description=description,
                     default=default,
                     placeholder=placeholder,
@@ -375,15 +378,26 @@ def _extract_fields_from_model(model_class: type, prefix: str = "") -> list:
                     group=group,
                 )
             )
-            sub_fields = _extract_fields_from_model(inner_type, prefix=full_name)
+            # If this parent block is optional, children that are "required"
+            # within it should only be required when the parent is present.
+            child_required_when = parent_required_when
+            if not required:
+                child_required_when = {"field": full_name, "present": True}
+            sub_fields = _extract_fields_from_model(
+                inner_type, prefix=full_name, parent_required_when=child_required_when
+            )
             fields.extend(sub_fields)
             continue
+
+        # Determine required_when for leaf fields
+        leaf_required_when = parent_required_when if required else None
 
         fields.append(
             FieldTemplate(
                 name=full_name,
                 type=type_str,
                 required=required,
+                required_when=leaf_required_when,
                 description=description,
                 default=default,
                 placeholder=placeholder,
@@ -395,12 +409,105 @@ def _extract_fields_from_model(model_class: type, prefix: str = "") -> list:
     return fields
 
 
+def _load_catalog_artifacts(service_name: str) -> list:
+    """Load ServiceArtifact objects for a first-class service from catalog/<service_name>/.
+
+    Walks the catalog directory and reads all files (excluding README.md)
+    into ServiceArtifact objects with their content populated.
+    """
+    import os
+    from pathlib import Path
+
+    from loft_cli_core.registry.catalog import ServiceArtifact
+
+    # Resolve catalog dir relative to the loft-cli repo root.
+    # _builtins.py lives at packages/client/loft_cli/_builtins.py
+    repo_root = Path(__file__).resolve().parent.parent.parent.parent
+    catalog_dir = repo_root / "catalog" / service_name
+
+    if not catalog_dir.is_dir():
+        return []
+
+    artifacts: list[ServiceArtifact] = []
+    for dirpath, _dirnames, filenames in os.walk(catalog_dir):
+        for fname in filenames:
+            if fname == "README.md":
+                continue
+            full_path = Path(dirpath) / fname
+            rel_path = str(full_path.relative_to(catalog_dir))
+            content = full_path.read_text(encoding="utf-8")
+            artifacts.append(
+                ServiceArtifact(
+                    path=rel_path,
+                    description=f"{service_name} deployment artifact: {rel_path}",
+                    content=content,
+                )
+            )
+    return artifacts
+
+
+def _extract_j2_variables(service_name: str, template_path: str) -> dict[str, str]:
+    """Extract Jinja2 variables from a .j2 template in catalog/<service_name>/.
+
+    Parses ``{{ VAR }}`` and ``{{ VAR | default('value') }}`` patterns and
+    returns a dict mapping variable names to their default values (empty
+    string when no default is specified).
+    """
+    import re
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parent.parent.parent.parent
+    full_path = repo_root / "catalog" / service_name / template_path
+
+    if not full_path.is_file():
+        return {}
+
+    content = full_path.read_text(encoding="utf-8")
+    variables: dict[str, str] = {}
+
+    # Match {{ VAR | default('value') }} or {{ VAR }}
+    for m in re.finditer(
+        r"\{\{\s*(\w+)" r"(?:\s*\|\s*default\(\s*['\"]([^'\"]*?)['\"]\s*\))?" r"\s*\}\}",
+        content,
+    ):
+        var_name = m.group(1)
+        default_val = m.group(2) if m.group(2) is not None else ""
+        variables[var_name] = default_val
+
+    return variables
+
+
+def _enrich_resource_templates_with_variables(
+    service_name: str,
+    resources: list,
+) -> list:
+    """Auto-populate ``project.variables`` on compose_project ResourceTemplates.
+
+    For each resource whose ``project.templates`` references a ``.j2`` file,
+    parse the template to discover Jinja2 variables and set them as defaults
+    in ``project.variables`` (unless already explicitly provided).
+    """
+    for rt in resources:
+        if rt.kind != "compose_project":
+            continue
+        templates = rt.config.get("project.templates", [])
+        merged_vars: dict[str, str] = {}
+        for tpl in templates:
+            src = tpl.get("src", "") if isinstance(tpl, dict) else ""
+            if src.endswith(".j2"):
+                merged_vars.update(_extract_j2_variables(service_name, src))
+        if merged_vars and "project.variables" not in rt.config:
+            rt.config["project.variables"] = merged_vars
+    return resources
+
+
 def _register_catalog_entries() -> None:
     """Register catalog entries for all built-in kinds with outputs and field metadata."""
     from loft_cli_core.registry.catalog import (
         CatalogEntry,
         GroupTemplate,
         OutputTemplate,
+        ResourceTemplate,
         StepTemplate,
         register_catalog_entry,
     )
@@ -420,6 +527,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "bootstrap",
         CatalogEntry(
+            name="bootstrap",
             kind="bootstrap",
             description=(
                 "Harden a fresh Debian/Ubuntu host: SSH hardening, firewall, "
@@ -447,7 +555,9 @@ def _register_catalog_entries() -> None:
                 StepTemplate(
                     id="install_packages",
                     description="Install baseline packages (ufw, wireguard, etc.)",
-                    code_block="DEBIAN_FRONTEND=noninteractive apt-get install -y <packages>",
+                    code_block=(
+                        "DEBIAN_FRONTEND=noninteractive apt-get install -y ufw wireguard-tools"
+                    ),
                 ),
                 StepTemplate(
                     id="create_admin_user",
@@ -568,14 +678,16 @@ def _register_catalog_entries() -> None:
                     group="wireguard",
                     condition={"field": "wireguard.enabled", "equals": True},
                     code_block=(
+                        "# server private key and client public key are generated at plan time;\n"
+                        "# listen port is parsed from {{wireguard.endpoint}}.\n"
                         "install -m 600 /dev/stdin "
                         "/etc/wireguard/{{wireguard.interface}}.conf << 'EOF'\n"
                         "[Interface]\n"
-                        "PrivateKey = <server_private_key>\n"
+                        "PrivateKey = $SERVER_PRIVATE_KEY\n"
                         "Address = {{wireguard.address}}\n"
-                        "ListenPort = <wg_port>\n"
+                        "ListenPort = $WG_PORT\n"
                         "[Peer]\n"
-                        "PublicKey = <client_public_key>\n"
+                        "PublicKey = $CLIENT_PUBLIC_KEY\n"
                         "AllowedIPs = {{wireguard.peer_address}}\n"
                         "EOF\n"
                         "systemctl enable --now "
@@ -602,6 +714,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "service",
         CatalogEntry(
+            name="service",
             kind="service",
             description=(
                 "Install and configure services on a bootstrapped host: "
@@ -628,7 +741,7 @@ def _register_catalog_entries() -> None:
                     condition={"field": "postgres", "present": True},
                     code_block=(
                         "DEBIAN_FRONTEND=noninteractive apt-get install -y "
-                        "postgresql-<postgres_version>"
+                        "postgresql-{{postgres.version}}"
                     ),
                 ),
                 StepTemplate(
@@ -637,8 +750,9 @@ def _register_catalog_entries() -> None:
                     group="postgres",
                     condition={"field": "postgres.create_role", "present": True},
                     code_block=(
+                        "# password is resolved from postgres.create_role.password_env at plan time\n"
                         'sudo -u postgres psql -c "'
-                        "CREATE ROLE <role_name> LOGIN PASSWORD '<password>';\""
+                        "CREATE ROLE {{postgres.create_role.name}} LOGIN PASSWORD '***';\""
                     ),
                 ),
                 StepTemplate(
@@ -646,7 +760,10 @@ def _register_catalog_entries() -> None:
                     description="Create PostgreSQL database owned by role",
                     group="postgres",
                     condition={"field": "postgres.create_database", "present": True},
-                    code_block="sudo -u postgres createdb -O <owner> <database_name>",
+                    code_block=(
+                        "sudo -u postgres createdb -O {{postgres.create_database.owner}} "
+                        "{{postgres.create_database.name}}"
+                    ),
                 ),
                 StepTemplate(
                     id="install_docker",
@@ -662,7 +779,10 @@ def _register_catalog_entries() -> None:
                     description="Pull container image from registry",
                     group="containers",
                     condition={"field": "containers", "present": True},
-                    code_block="docker pull <image>:<tag>",
+                    code_block=(
+                        "# runs once per entry in containers[]; preview shows containers[0].\n"
+                        "docker pull {{containers[0].image}}"
+                    ),
                 ),
                 StepTemplate(
                     id="run_container",
@@ -670,12 +790,13 @@ def _register_catalog_entries() -> None:
                     group="containers",
                     condition={"field": "containers", "present": True},
                     code_block=(
-                        "docker run -d --name <container_name> \\\n"
-                        "  --restart unless-stopped \\\n"
-                        "  -p <host_port>:<container_port> \\\n"
-                        "  -v <host_path>:<container_path> \\\n"
-                        "  -e KEY=<value> \\\n"
-                        "  <image>:<tag>"
+                        "# runs once per entry in containers[]; preview shows containers[0].\n"
+                        "docker run -d --name {{containers[0].name}} \\\n"
+                        "  --restart {{containers[0].restart}} \\\n"
+                        "  -p {{containers[0].ports}} \\\n"
+                        "  -v {{containers[0].volumes}} \\\n"
+                        "  -e {{containers[0].env}} \\\n"
+                        "  {{containers[0].image}}"
                     ),
                 ),
                 StepTemplate(
@@ -691,14 +812,17 @@ def _register_catalog_entries() -> None:
                     group="nginx",
                     condition={"field": "nginx.sites", "present": True},
                     code_block=(
-                        "# upload: /etc/nginx/sites-available/<site_name>\n"
+                        "# runs once per entry in nginx.sites[]; preview shows sites[0];\n"
+                        "# site_name is derived from nginx.sites[0].domain.\n"
+                        "# upload: /etc/nginx/sites-available/{{nginx.sites[0].domain}}\n"
                         "server {\n"
-                        "  listen 80;\n"
-                        "  server_name <domain>;\n"
-                        "  location / { proxy_pass http://<upstream>; }\n"
+                        "  listen {{nginx.sites[0].listen_port}};\n"
+                        "  server_name {{nginx.sites[0].domain}};\n"
+                        "  location / { proxy_pass "
+                        "http://{{nginx.sites[0].upstream}}:{{nginx.sites[0].upstream_port}}; }\n"
                         "}\n"
-                        "ln -sf /etc/nginx/sites-available/<site_name> "
-                        "/etc/nginx/sites-enabled/<site_name>\n"
+                        "ln -sf /etc/nginx/sites-available/{{nginx.sites[0].domain}} "
+                        "/etc/nginx/sites-enabled/{{nginx.sites[0].domain}}\n"
                         "nginx -t && systemctl reload nginx"
                     ),
                 ),
@@ -737,6 +861,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "file_template",
         CatalogEntry(
+            name="file_template",
             kind="file_template",
             description=(
                 "Render Jinja2 templates and upload managed configuration files to a remote host."
@@ -756,17 +881,20 @@ def _register_catalog_entries() -> None:
                     id="mkdir_target_dir",
                     description="Ensure target directory exists",
                     group="templates",
-                    code_block="mkdir -p <target_dir>",
+                    code_block=(
+                        "# runs once per entry in templates[]; preview shows templates[0].\n"
+                        "mkdir -p $(dirname {{templates[0].dest}})"
+                    ),
                 ),
                 StepTemplate(
                     id="upload_rendered_template",
                     description="Write rendered template content to target path",
                     group="templates",
                     code_block=(
-                        "# upload: <target_path>\n"
-                        "# rendered from <template_path> with variables "
-                        "<vars>\n"
-                        "<rendered_content>"
+                        "# runs once per entry in templates[]; preview shows templates[0].\n"
+                        "# upload: {{templates[0].dest}}\n"
+                        "# rendered from {{templates[0].src}} with {{variables}}\n"
+                        "# (rendered content produced at plan time)"
                     ),
                 ),
                 StepTemplate(
@@ -774,7 +902,10 @@ def _register_catalog_entries() -> None:
                     description="Apply owner and mode to the uploaded file",
                     group="templates",
                     code_block=(
-                        "chown <owner>:<group> <target_path>\n" "chmod <mode> <target_path>"
+                        "# runs once per entry in templates[]; preview shows templates[0].\n"
+                        "chown {{templates[0].owner}}:{{templates[0].group}} "
+                        "{{templates[0].dest}}\n"
+                        "chmod {{templates[0].mode}} {{templates[0].dest}}"
                     ),
                 ),
             ],
@@ -785,6 +916,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "compose_project",
         CatalogEntry(
+            name="compose_project",
             kind="compose_project",
             description=(
                 "Deploy a Docker Compose project: upload files, pull images, "
@@ -809,15 +941,15 @@ def _register_catalog_entries() -> None:
                     id="mkdir_project_dir",
                     description="Create the remote project directory",
                     group="project",
-                    code_block="mkdir -p <project_directory>",
+                    code_block="mkdir -p {{project.directory}}",
                 ),
                 StepTemplate(
                     id="upload_compose_file",
                     description="Upload the docker-compose.yml to the project directory",
                     group="project",
                     code_block=(
-                        "# upload: <project_directory>/<compose_file>\n"
-                        "<contents of user-provided docker-compose.yml>"
+                        "# upload: {{project.directory}}/{{project.compose_file}}\n"
+                        "# (contents of user-provided docker-compose.yml)"
                     ),
                 ),
                 StepTemplate(
@@ -826,8 +958,9 @@ def _register_catalog_entries() -> None:
                     group="project",
                     condition={"field": "project.templates", "present": True},
                     code_block=(
-                        "# upload: <project_directory>/<rendered_filename>\n"
-                        "<rendered content from template + variables>"
+                        "# runs once per entry in project.templates[]; preview shows [0].\n"
+                        "# upload: {{project.directory}}/{{project.templates[0].dest}}\n"
+                        "# (rendered from {{project.templates[0].src}} + project.variables)"
                     ),
                 ),
                 StepTemplate(
@@ -835,9 +968,9 @@ def _register_catalog_entries() -> None:
                     description="Validate compose file syntax",
                     group="project",
                     code_block=(
-                        "cd <project_directory> && "
-                        "docker compose -f <compose_file> -p <project_name> "
-                        "config --quiet"
+                        "cd {{project.directory}} && "
+                        "docker compose -f {{project.compose_file}} "
+                        "-p {{project.name}} config --quiet"
                     ),
                 ),
                 StepTemplate(
@@ -846,8 +979,9 @@ def _register_catalog_entries() -> None:
                     group="project",
                     condition={"field": "project.pull_before_up", "equals": True},
                     code_block=(
-                        "cd <project_directory> && "
-                        "docker compose -f <compose_file> -p <project_name> pull"
+                        "cd {{project.directory}} && "
+                        "docker compose -f {{project.compose_file}} "
+                        "-p {{project.name}} pull"
                     ),
                 ),
                 StepTemplate(
@@ -855,9 +989,9 @@ def _register_catalog_entries() -> None:
                     description="Start the stack in detached mode",
                     group="project",
                     code_block=(
-                        "cd <project_directory> && "
-                        "docker compose -f <compose_file> -p <project_name> "
-                        "up -d"
+                        "cd {{project.directory}} && "
+                        "docker compose -f {{project.compose_file}} "
+                        "-p {{project.name}} up -d"
                     ),
                 ),
                 StepTemplate(
@@ -865,9 +999,10 @@ def _register_catalog_entries() -> None:
                     description="Poll `docker compose ps` until all containers report healthy",
                     group="healthcheck",
                     code_block=(
-                        "docker compose -f <compose_file> -p <project_name> "
-                        "ps --format json\n"
-                        "# retry every <interval>s up to <timeout>s, require all "
+                        "docker compose -f {{project.compose_file}} "
+                        "-p {{project.name}} ps --format json\n"
+                        "# retry every {{project.healthcheck.interval}}s up to "
+                        "{{project.healthcheck.timeout}}s, require all "
                         "containers State=running and Health=healthy"
                     ),
                 ),
@@ -877,9 +1012,11 @@ def _register_catalog_entries() -> None:
                     group="healthcheck",
                     condition={"field": "project.healthcheck.http_ready", "present": True},
                     code_block=(
-                        "curl -fsS -o /dev/null -w '%{http_code}' <url>\n"
-                        "# expect <expected_status>, retry <retries> times "
-                        "every <interval>s"
+                        "curl -fsS -o /dev/null -w '%{http_code}' "
+                        "{{project.healthcheck.http_ready.url}}\n"
+                        "# expect {{project.healthcheck.http_ready.expect_status}}, "
+                        "retry every {{project.healthcheck.http_ready.interval}}s "
+                        "up to {{project.healthcheck.http_ready.timeout}}s"
                     ),
                 ),
                 StepTemplate(
@@ -887,14 +1024,22 @@ def _register_catalog_entries() -> None:
                     description="Run shell command after deploy (post_deploy action)",
                     group="project",
                     condition={"field": "project.post_deploy", "present": True},
-                    code_block="bash -c '<command>'",
+                    code_block=(
+                        "# runs once per shell entry in project.post_deploy[]; preview shows [0].\n"
+                        "bash -c '{{project.post_deploy[0].command}}'"
+                    ),
                 ),
                 StepTemplate(
                     id="post_deploy_container_exec",
                     description="Run command inside a container after deploy",
                     group="project",
                     condition={"field": "project.post_deploy", "present": True},
-                    code_block="docker exec <container> <command>",
+                    code_block=(
+                        "# runs once per container_exec entry in project.post_deploy[]; "
+                        "preview shows [0].\n"
+                        "docker exec {{project.post_deploy[0].container}} "
+                        "{{project.post_deploy[0].command}}"
+                    ),
                 ),
             ],
             outputs=[
@@ -911,6 +1056,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "stack",
         CatalogEntry(
+            name="stack",
             kind="stack",
             description=(
                 "Group related resources into a single deployable application boundary, "
@@ -955,6 +1101,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "http_check",
         CatalogEntry(
+            name="http_check",
             kind="http_check",
             description=(
                 "GET-only HTTP readiness probe with configurable retry and timeout. "
@@ -975,9 +1122,9 @@ def _register_catalog_entries() -> None:
                     description="GET url, retry until expected status or timeout",
                     group="check",
                     code_block=(
-                        "curl -fsS -o /dev/null -w '%{http_code}' <url>\n"
-                        "# retry <retries> times every <interval>s, "
-                        "expect status <expected_status>"
+                        "curl -fsS -o /dev/null -w '%{http_code}' {{check.url}}\n"
+                        "# retry {{check.retries}} times every {{check.interval}}s, "
+                        "expect status {{check.expected_status}}"
                     ),
                 ),
             ],
@@ -988,6 +1135,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "backup_job",
         CatalogEntry(
+            name="backup_job",
             kind="backup_job",
             description=(
                 "Define host-local backup operations (PostgreSQL dumps or directory backups) "
@@ -1007,40 +1155,48 @@ def _register_catalog_entries() -> None:
                     id="mkdir_backup_dir",
                     description="Create backup destination directory",
                     group="backup",
-                    code_block="mkdir -p <backup_dir>",
+                    code_block="mkdir -p {{backup.destination.path}}",
                 ),
                 StepTemplate(
                     id="write_backup_script",
                     description="Install the backup script (postgres_dump or directory rsync/tar)",
                     group="backup",
                     code_block=(
-                        "# upload: /usr/local/bin/<job_name>.sh\n"
+                        "# upload: /usr/local/bin/{{backup.name}}.sh\n"
                         "# for postgres_dump:\n"
-                        "pg_dump -U <user> -h <host> -p <port> <database> \\\n"
-                        "  | gzip > <backup_dir>/<database>-$(date +%F-%H%M).sql.gz\n"
+                        "pg_dump -U {{backup.source.user}} -h {{backup.source.host}} "
+                        "-p {{backup.source.port}} {{backup.source.database}} \\\n"
+                        "  | gzip > {{backup.destination.path}}/"
+                        "{{backup.source.database}}-$(date +%F-%H%M).sql.gz\n"
                         "# for directory:\n"
-                        "tar -czf <backup_dir>/<name>-$(date +%F-%H%M).tar.gz "
-                        "<source_path>"
+                        "tar -czf {{backup.destination.path}}/"
+                        "{{backup.name}}-$(date +%F-%H%M).tar.gz "
+                        "{{backup.source.path}}"
                     ),
                 ),
                 StepTemplate(
                     id="apply_retention",
                     description="Delete backups older than retention window",
                     group="backup",
-                    code_block=("find <backup_dir> -type f -mtime +<retention_days> " "-delete"),
+                    code_block=(
+                        "# retention.count is the number of copies to keep; on-disk\n"
+                        "# pruning uses that count to age out older files.\n"
+                        "find {{backup.destination.path}} -type f "
+                        "-mtime +{{backup.retention.count}} -delete"
+                    ),
                 ),
                 StepTemplate(
                     id="install_systemd_timer",
                     description="Install the systemd timer + oneshot service for scheduled runs",
                     group="backup",
                     code_block=(
-                        "# upload: /etc/systemd/system/<job_name>.service\n"
+                        "# upload: /etc/systemd/system/{{backup.name}}.service\n"
                         "[Service]\nType=oneshot\n"
-                        "ExecStart=/usr/local/bin/<job_name>.sh\n\n"
-                        "# upload: /etc/systemd/system/<job_name>.timer\n"
-                        "[Timer]\nOnCalendar=<schedule>\nPersistent=true\n\n"
+                        "ExecStart=/usr/local/bin/{{backup.name}}.sh\n\n"
+                        "# upload: /etc/systemd/system/{{backup.name}}.timer\n"
+                        "[Timer]\nOnCalendar={{backup.schedule}}\nPersistent=true\n\n"
                         "systemctl daemon-reload\n"
-                        "systemctl enable --now <job_name>.timer"
+                        "systemctl enable --now {{backup.name}}.timer"
                     ),
                 ),
             ],
@@ -1051,6 +1207,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "systemd_unit",
         CatalogEntry(
+            name="systemd_unit",
             kind="systemd_unit",
             description=(
                 "Deploy and manage a host-native systemd service from structured declarations."
@@ -1071,12 +1228,12 @@ def _register_catalog_entries() -> None:
                     description="Write the .service unit file to /etc/systemd/system",
                     group="unit",
                     code_block=(
-                        "# upload: /etc/systemd/system/<unit_name>.service\n"
-                        "[Unit]\nDescription=<description>\n\n"
-                        "[Service]\nType=<service_type>\n"
-                        "ExecStart=<exec_start>\nRestart=<restart>\n"
-                        "User=<user>\n\n"
-                        "[Install]\nWantedBy=multi-user.target"
+                        "# upload: /etc/systemd/system/{{unit.unit_name}}.service\n"
+                        "[Unit]\nDescription={{unit.description}}\n\n"
+                        "[Service]\nType={{unit.type}}\n"
+                        "ExecStart={{unit.exec_start}}\nRestart={{unit.restart}}\n"
+                        "User={{unit.user}}\n\n"
+                        "[Install]\nWantedBy={{unit.wanted_by}}"
                     ),
                 ),
                 StepTemplate(
@@ -1085,10 +1242,10 @@ def _register_catalog_entries() -> None:
                     group="logrotate",
                     condition={"field": "unit.logrotate", "present": True},
                     code_block=(
-                        "# upload: /etc/logrotate.d/<unit_name>\n"
-                        "<log_path> {\n"
-                        "  rotate <rotate_count>\n"
-                        "  <frequency>\n"
+                        "# upload: /etc/logrotate.d/{{unit.unit_name}}\n"
+                        "{{logrotate.path}} {\n"
+                        "  rotate {{logrotate.rotate}}\n"
+                        "  {{logrotate.frequency}}\n"
                         "  compress\n"
                         "  missingok\n"
                         "  notifempty\n"
@@ -1100,7 +1257,8 @@ def _register_catalog_entries() -> None:
                     description="Reload systemd and enable+start the service",
                     group="unit",
                     code_block=(
-                        "systemctl daemon-reload\n" "systemctl enable --now <unit_name>.service"
+                        "systemctl daemon-reload\n"
+                        "systemctl enable --now {{unit.unit_name}}.service"
                     ),
                 ),
             ],
@@ -1118,6 +1276,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "systemd_timer",
         CatalogEntry(
+            name="systemd_timer",
             kind="systemd_timer",
             description=(
                 "Schedule recurring tasks using systemd timers — the modern "
@@ -1142,11 +1301,11 @@ def _register_catalog_entries() -> None:
                     description="Write the oneshot .service unit triggered by the timer",
                     group="service",
                     code_block=(
-                        "# upload: /etc/systemd/system/<timer_name>.service\n"
-                        "[Unit]\nDescription=<description>\n\n"
+                        "# upload: /etc/systemd/system/{{timer.timer_name}}.service\n"
+                        "[Unit]\nDescription={{timer.description}}\n\n"
                         "[Service]\nType=oneshot\n"
-                        "ExecStart=<exec_start>\n"
-                        "User=<user>"
+                        "ExecStart={{service.exec_start}}\n"
+                        "User={{service.user}}"
                     ),
                 ),
                 StepTemplate(
@@ -1154,9 +1313,9 @@ def _register_catalog_entries() -> None:
                     description="Write the .timer unit with schedule",
                     group="timer",
                     code_block=(
-                        "# upload: /etc/systemd/system/<timer_name>.timer\n"
-                        "[Unit]\nDescription=<description>\n\n"
-                        "[Timer]\nOnCalendar=<schedule>\nPersistent=true\n\n"
+                        "# upload: /etc/systemd/system/{{timer.timer_name}}.timer\n"
+                        "[Unit]\nDescription={{timer.description}}\n\n"
+                        "[Timer]\nOnCalendar={{timer.on_calendar}}\nPersistent=true\n\n"
                         "[Install]\nWantedBy=timers.target"
                     ),
                 ),
@@ -1165,7 +1324,8 @@ def _register_catalog_entries() -> None:
                     description="Reload systemd and enable+start the timer",
                     group="timer",
                     code_block=(
-                        "systemctl daemon-reload\n" "systemctl enable --now <timer_name>.timer"
+                        "systemctl daemon-reload\n"
+                        "systemctl enable --now {{timer.timer_name}}.timer"
                     ),
                 ),
             ],
@@ -1176,6 +1336,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "postgres_ensure",
         CatalogEntry(
+            name="postgres_ensure",
             kind="postgres_ensure",
             description=(
                 "Ensure PostgreSQL resources exist: users, databases, extensions, "
@@ -1200,13 +1361,15 @@ def _register_catalog_entries() -> None:
                     description="Create or update a PostgreSQL role idempotently",
                     group="users",
                     code_block=(
+                        "# runs once per entry in users[]; preview shows users[0].\n"
+                        "# password is resolved from users[0].password_env at plan time.\n"
                         'sudo -u postgres psql -d postgres -c "\n'
                         "  DO \\$\\$ BEGIN\n"
                         "    IF NOT EXISTS (SELECT FROM pg_roles "
-                        "WHERE rolname='<user>') THEN\n"
-                        "      CREATE ROLE <user> LOGIN PASSWORD '<password>';\n"
+                        "WHERE rolname='{{users[0].name}}') THEN\n"
+                        "      CREATE ROLE {{users[0].name}} LOGIN PASSWORD '***';\n"
                         "    ELSE\n"
-                        "      ALTER ROLE <user> PASSWORD '<password>';\n"
+                        "      ALTER ROLE {{users[0].name}} PASSWORD '***';\n"
                         "    END IF;\n"
                         "  END \\$\\$;\n"
                         '"'
@@ -1217,10 +1380,12 @@ def _register_catalog_entries() -> None:
                     description="Create database if missing, owned by user",
                     group="databases",
                     code_block=(
+                        "# runs once per entry in databases[]; preview shows databases[0].\n"
                         "sudo -u postgres psql -tc "
-                        "\"SELECT 1 FROM pg_database WHERE datname='<database>'\" "
+                        "\"SELECT 1 FROM pg_database WHERE datname='{{databases[0].name}}'\" "
                         "| grep -q 1 || "
-                        "sudo -u postgres createdb -O <owner> <database>"
+                        "sudo -u postgres createdb -O {{databases[0].owner}} "
+                        "{{databases[0].name}}"
                     ),
                 ),
                 StepTemplate(
@@ -1228,8 +1393,9 @@ def _register_catalog_entries() -> None:
                     description="Install a PostgreSQL extension in a database",
                     group="extensions",
                     code_block=(
-                        "sudo -u postgres psql -d <database> -c "
-                        '"CREATE EXTENSION IF NOT EXISTS <extension>;"'
+                        "# runs once per entry in extensions[]; preview shows extensions[0].\n"
+                        "sudo -u postgres psql -d {{extensions[0].database}} -c "
+                        '"CREATE EXTENSION IF NOT EXISTS {{extensions[0].name}};"'
                     ),
                 ),
                 StepTemplate(
@@ -1237,8 +1403,10 @@ def _register_catalog_entries() -> None:
                     description="Grant privileges on a database/schema to a role",
                     group="grants",
                     code_block=(
-                        "sudo -u postgres psql -d <database> -c "
-                        '"GRANT <privileges> ON <object> TO <role>;"'
+                        "# runs once per entry in grants[]; preview shows grants[0].\n"
+                        "sudo -u postgres psql -d {{grants[0].on_database}} -c "
+                        '"GRANT {{grants[0].privilege}} ON {{grants[0].on_database}} '
+                        'TO {{grants[0].to_user}};"'
                     ),
                 ),
             ],
@@ -1259,6 +1427,7 @@ def _register_catalog_entries() -> None:
     register_catalog_entry(
         "package",
         CatalogEntry(
+            name="package",
             kind="package",
             description=(
                 "Install or remove system packages on a remote host using the "
@@ -1280,9 +1449,10 @@ def _register_catalog_entries() -> None:
                     group="packages",
                     condition={"field": "state", "equals": "present"},
                     code_block=(
+                        "# runs once per entry in packages[]; preview shows packages[0].\n"
                         "apt-get update -y\n"
                         "DEBIAN_FRONTEND=noninteractive apt-get install -y "
-                        "<packages>"
+                        "{{packages[0].name}}"
                     ),
                 ),
                 StepTemplate(
@@ -1290,9 +1460,227 @@ def _register_catalog_entries() -> None:
                     description="Remove packages via apt (state=absent)",
                     group="packages",
                     condition={"field": "state", "equals": "absent"},
-                    code_block=("DEBIAN_FRONTEND=noninteractive apt-get remove -y " "<packages>"),
+                    code_block=(
+                        "# runs once per entry in packages[]; preview shows packages[0].\n"
+                        "DEBIAN_FRONTEND=noninteractive apt-get remove -y "
+                        "{{packages[0].name}}"
+                    ),
                 ),
             ],
+        ),
+    )
+
+    # ------------------------------------------------------------------ #
+    # First-class service catalog entries (with deployment artifacts)
+    # ------------------------------------------------------------------ #
+
+    # n8n (first-class stack: postgres_ensure + compose_project + http_check)
+    register_catalog_entry(
+        "n8n",
+        CatalogEntry(
+            name="n8n",
+            kind="stack",
+            description=(
+                "Deploy n8n workflow automation as a stack: PostgreSQL database, "
+                "Docker Compose project, and HTTP health check."
+            ),
+            fields=_extract_fields_from_model(StackSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="resources", label="Resources"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
+            ],
+            step_templates=[
+                StepTemplate(
+                    id="resolve_dependency_order",
+                    description="Resolve resource dependency order (db -> compose -> health)",
+                    group="resources",
+                    code_block=(
+                        "# local: topological sort of stack resources\n"
+                        "# order: n8n-db -> n8n-app -> n8n-health"
+                    ),
+                ),
+                StepTemplate(
+                    id="ensure_n8n_database",
+                    description="Create PostgreSQL database 'n8n' via postgres_ensure resource",
+                    group="resources",
+                    code_block=(
+                        "# child resource: n8n-db (kind: postgres_ensure)\n"
+                        "# ensures database 'n8n' with user 'n8n' exists"
+                    ),
+                ),
+                StepTemplate(
+                    id="deploy_n8n_compose",
+                    description="Deploy n8n Docker Compose project",
+                    group="resources",
+                    code_block=(
+                        "# child resource: n8n-app (kind: compose_project)\n"
+                        "# uploads docker-compose.yml and .env, runs docker compose up -d"
+                    ),
+                ),
+                StepTemplate(
+                    id="n8n_health_check",
+                    description="Wait for n8n to report healthy via /healthz endpoint",
+                    group="resources",
+                    code_block=(
+                        "# child resource: n8n-health (kind: http_check)\n"
+                        "# GET http://localhost:5678/healthz, expect 200"
+                    ),
+                ),
+            ],
+            outputs=[
+                OutputTemplate(
+                    name="n8n_url",
+                    description="n8n web interface URL.",
+                    example="http://{host.address}:5678",
+                ),
+            ],
+            artifacts=_load_catalog_artifacts("n8n"),
+            default_resources=_enrich_resource_templates_with_variables(
+                "n8n",
+                [
+                    ResourceTemplate(
+                        name="n8n-db",
+                        kind="postgres_ensure",
+                        config={
+                            "database.name": "n8n",
+                            "database.owner": "n8n",
+                            "user.name": "n8n",
+                        },
+                    ),
+                    ResourceTemplate(
+                        name="n8n-app",
+                        kind="compose_project",
+                        config={
+                            "project.name": "n8n",
+                            "project.directory": "/opt/n8n",
+                            "project.compose_file": "docker-compose.yml",
+                            "project.templates": [
+                                {"src": "templates/n8n.env.j2", "dest": ".env"},
+                            ],
+                        },
+                        depends_on=["n8n-db"],
+                        artifacts=["docker-compose.yml", "templates/n8n.env.j2"],
+                    ),
+                    ResourceTemplate(
+                        name="n8n-health",
+                        kind="http_check",
+                        config={
+                            "check.url": "http://localhost:5678/healthz",
+                            "check.expect_status": 200,
+                        },
+                        depends_on=["n8n-app"],
+                    ),
+                ],
+            ),
+        ),
+    )
+
+    # openproject (first-class stack: postgres_ensure + compose_project + http_check)
+    register_catalog_entry(
+        "openproject",
+        CatalogEntry(
+            name="openproject",
+            kind="stack",
+            description=(
+                "Deploy OpenProject project management as a stack: PostgreSQL database, "
+                "Docker Compose project, and HTTP health check."
+            ),
+            fields=_extract_fields_from_model(StackSpec),
+            groups=[
+                GroupTemplate(name="meta", label="Meta"),
+                GroupTemplate(name="host", label="Host"),
+                GroupTemplate(name="login", label="Login"),
+                GroupTemplate(name="resources", label="Resources"),
+                GroupTemplate(name="local", label="Local Settings"),
+                GroupTemplate(name="checks", label="Verification Checks"),
+            ],
+            step_templates=[
+                StepTemplate(
+                    id="resolve_dependency_order",
+                    description="Resolve resource dependency order (db -> compose -> health)",
+                    group="resources",
+                    code_block=(
+                        "# local: topological sort of stack resources\n"
+                        "# order: openproject-db -> openproject-app -> openproject-health"
+                    ),
+                ),
+                StepTemplate(
+                    id="ensure_openproject_database",
+                    description="Create PostgreSQL database 'openproject' via postgres_ensure resource",
+                    group="resources",
+                    code_block=(
+                        "# child resource: openproject-db (kind: postgres_ensure)\n"
+                        "# ensures database 'openproject' with user 'openproject' exists"
+                    ),
+                ),
+                StepTemplate(
+                    id="deploy_openproject_compose",
+                    description="Deploy OpenProject Docker Compose project",
+                    group="resources",
+                    code_block=(
+                        "# child resource: openproject-app (kind: compose_project)\n"
+                        "# uploads docker-compose.yml and .env, runs docker compose up -d"
+                    ),
+                ),
+                StepTemplate(
+                    id="openproject_health_check",
+                    description="Wait for OpenProject to report healthy via /health_checks/default",
+                    group="resources",
+                    code_block=(
+                        "# child resource: openproject-health (kind: http_check)\n"
+                        "# GET http://localhost:8080/health_checks/default, expect 200"
+                    ),
+                ),
+            ],
+            outputs=[
+                OutputTemplate(
+                    name="openproject_url",
+                    description="OpenProject web interface URL.",
+                    example="http://{host.address}:8080",
+                ),
+            ],
+            artifacts=_load_catalog_artifacts("openproject"),
+            default_resources=_enrich_resource_templates_with_variables(
+                "openproject",
+                [
+                    ResourceTemplate(
+                        name="openproject-db",
+                        kind="postgres_ensure",
+                        config={
+                            "database.name": "openproject",
+                            "database.owner": "openproject",
+                            "user.name": "openproject",
+                        },
+                    ),
+                    ResourceTemplate(
+                        name="openproject-app",
+                        kind="compose_project",
+                        config={
+                            "project.name": "openproject",
+                            "project.directory": "/opt/openproject",
+                            "project.compose_file": "docker-compose.yml",
+                            "project.templates": [
+                                {"src": "templates/openproject.env.j2", "dest": ".env"},
+                            ],
+                        },
+                        depends_on=["openproject-db"],
+                        artifacts=["docker-compose.yml", "templates/openproject.env.j2"],
+                    ),
+                    ResourceTemplate(
+                        name="openproject-health",
+                        kind="http_check",
+                        config={
+                            "check.url": "http://localhost:8080/health_checks/default",
+                            "check.expect_status": 200,
+                        },
+                        depends_on=["openproject-app"],
+                    ),
+                ],
+            ),
         ),
     )
 
